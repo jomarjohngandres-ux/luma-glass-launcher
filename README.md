@@ -12,7 +12,7 @@ Get the latest APK from **[Releases](../../releases/latest)**. Every push to `ma
 
 ## Install on Infinix (XOS, Android 14/15)
 
-1. Download `LumaGlass-v0.1.0.apk` on your phone and tap it.
+1. Download `LumaGlass-v0.2.0.apk` on your phone and tap it.
 2. If asked, allow **Install unknown apps** for your browser or Files app (Settings → Apps → Special app access → Install unknown apps).
 3. Open **Luma Glass**. Tap **Set** on the banner (or Settings → *Tap to set as default Home*) and pick **Luma Glass** as your Home app.
    Manual way: Settings → Apps → Default apps → Home app → Luma Glass.
