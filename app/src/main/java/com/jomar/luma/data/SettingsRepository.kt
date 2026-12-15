@@ -58,6 +58,9 @@ class SettingsRepository(context: Context) {
         val themeId = stringPreferencesKey("theme_id")
         val snapshot = stringPreferencesKey("snapshot")
         val onboarding = booleanPreferencesKey("onboarding_dismissed")
+        val onboardingDone = booleanPreferencesKey("onboarding_done")
+        val matchAccent = booleanPreferencesKey("match_wallpaper_accent")
+        val lockColor = stringPreferencesKey("lock_clock_color")
     }
 
     val settings: Flow<LauncherSettings> = store.data
@@ -106,6 +109,9 @@ class SettingsRepository(context: Context) {
             activeThemeId = p[K.themeId]?.ifBlank { null },
             revertSnapshot = p[K.snapshot]?.ifBlank { null },
             onboardingDismissed = p[K.onboarding] ?: d.onboardingDismissed,
+            onboardingDone = p[K.onboardingDone] ?: d.onboardingDone,
+            matchWallpaperAccent = p[K.matchAccent] ?: d.matchWallpaperAccent,
+            lockClockColor = enumOf(p[K.lockColor], d.lockClockColor),
         )
     }
 
@@ -140,6 +146,9 @@ class SettingsRepository(context: Context) {
         p[K.themeId] = s.activeThemeId ?: ""
         p[K.snapshot] = s.revertSnapshot ?: ""
         p[K.onboarding] = s.onboardingDismissed
+        p[K.onboardingDone] = s.onboardingDone
+        p[K.matchAccent] = s.matchWallpaperAccent
+        p[K.lockColor] = s.lockClockColor.name
     }
 
 }

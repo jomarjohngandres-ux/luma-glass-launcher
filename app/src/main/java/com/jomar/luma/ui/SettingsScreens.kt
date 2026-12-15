@@ -39,6 +39,8 @@ import com.jomar.luma.core.PerformanceMode
 import com.jomar.luma.core.ThemeMode
 import com.jomar.luma.core.WallpaperPreset
 import com.jomar.luma.data.HomeWidget
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 
 private val Blue = Color(0xFF2F7BFF)
 private val Green = Color(0xFF30C85E)
@@ -78,7 +80,7 @@ fun SettingsScreen(vm: LauncherViewModel, onRequestDefault: () -> Unit) {
         Entry(1, Icons.Filled.Widgets, Purple, "Widgets", "${s.widgets.size} on Home") { vm.screen = Screen.WidgetSettings },
         Entry(1, Icons.Filled.Lock, Blue, "Lock Screen Style", s.lockClock.label) { vm.screen = Screen.LockStudio },
         Entry(1, Icons.Filled.AutoAwesome, Pink, "Themes", null) { vm.screen = Screen.Themes },
-        Entry(1, Icons.Filled.SmartToy, Indigo, "AI Launcher Assistant", null) { vm.screen = Screen.Assistant },
+        Entry(1, Icons.Filled.SmartToy, Indigo, "Launcher Assistant", "On-device") { vm.screen = Screen.Assistant },
         Entry(2, Icons.Filled.Speed, Orange, "Performance", s.performance.label) { vm.screen = Screen.Performance },
         Entry(2, Icons.Filled.AccessibilityNew, Blue, "Accessibility", null) { vm.screen = Screen.Accessibility },
         Entry(2, Icons.Filled.LightMode, Blue, "Display & Brightness", null) { sys.openDisplay() },
@@ -131,7 +133,13 @@ fun CustomizeScreen(vm: LauncherViewModel, startTab: Int) {
     val wp by vm.wallpaper.collectAsStateWithLifecycle()
     var tab by remember { mutableIntStateOf(startTab) }
     val thumbs by produceState<Map<WallpaperPreset, ImageBitmap>>(emptyMap()) { value = vm.wallpaperStore.thumbnails() }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) vm.importWallpaper(uri) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) vm.previewPhoto(uri) }
+    var confirmReset by remember { mutableStateOf(false) }
+    if (confirmReset) {
+        GlassDialog("Reset look?", onDismiss = { confirmReset = false }, confirmText = "Reset", onConfirm = { confirmReset = false; vm.resetLook() }) {
+            Text("Colors, glass, icon size and wallpaper go back to the defaults. Your apps, dock and widgets stay as they are.", color = t.text2, fontSize = 14.sp)
+        }
+    }
 
     Column(Modifier.fillMaxSize()) {
         GlassTopBar("Customize", onBack = { vm.screen = Screen.Settings }, onDone = { vm.screen = Screen.Home })
@@ -148,10 +156,12 @@ fun CustomizeScreen(vm: LauncherViewModel, startTab: Int) {
                     }
                     Spacer(Modifier.height(16.dp))
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        GlassButton("Add Wallpaper", Icons.Filled.AddPhotoAlternate, Modifier.weight(1f)) {
+                        GlassButton("Choose photo", Icons.Filled.AddPhotoAlternate, Modifier.weight(1f)) {
                             picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                         }
                     }
+                    Text("Tap a wallpaper to compare it with your current one before applying.", color = t.text2, fontSize = TypeScale.footnote,
+                        modifier = Modifier.padding(horizontal = 22.dp, vertical = 8.dp))
                     SectionTitle("Luma wallpapers")
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(WallpaperPreset.entries, key = { it.name }) { p ->
@@ -160,7 +170,7 @@ fun CustomizeScreen(vm: LauncherViewModel, startTab: Int) {
                                 Box(
                                     Modifier.width(84.dp).aspectRatio(9f / 19.5f).clip(RoundedCornerShape(16.dp))
                                         .border(if (sel) 2.dp else 0.6.dp, if (sel) t.accent else Color.White.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
-                                        .clickable { vm.choosePreset(p) },
+                                        .clickable(onClickLabel = "Preview ${p.label}") { vm.previewPreset(p) },
                                 ) { thumbs[p]?.let { Image(it, p.label, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } }
                                 Text(p.label, color = if (sel) t.text else t.text2, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
                             }
@@ -186,16 +196,25 @@ fun CustomizeScreen(vm: LauncherViewModel, startTab: Int) {
                     }
                 }
                 2 -> {
-                    SectionTitle("Color theme")
+                    SectionTitle("Accent")
+                    GlassGroup {
+                        SettingRow(Icons.Filled.Colorize, Teal, "Match wallpaper", subtitle = if (wp?.accent != null) "Uses a color sampled from your wallpaper" else "This wallpaper has no strong color, so your chosen accent is used",
+                            chevron = false, onClick = { vm.update { it.copy(matchWallpaperAccent = !it.matchWallpaperAccent) } }) {
+                            wp?.accent?.let { a -> Box(Modifier.padding(end = 10.dp).size(22.dp).clip(CircleShape).background(Color(a.toInt()))) }
+                            GlassSwitch(s.matchWallpaperAccent) { v -> vm.update { it.copy(matchWallpaperAccent = v) } }
+                        }
+                    }
+                    SectionTitle("Or pick a color")
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                         Accent.entries.forEach { a ->
                             val c = Color(a.argb.toInt())
-                            val sel = s.accentArgb == a.argb
+                            val sel = !s.matchWallpaperAccent && s.accentArgb == a.argb
                             Box(
                                 Modifier.size(40.dp).clip(CircleShape)
                                     .background(Brush.radialGradient(listOf(androidx.compose.ui.graphics.lerp(c, Color.White, 0.35f), c)))
                                     .border(if (sel) 2.5.dp else 0.8.dp, if (sel) Color.White else Color.White.copy(alpha = 0.3f), CircleShape)
-                                    .clickable { vm.update { it.copy(accentArgb = a.argb, activeThemeId = null) } },
+                                    .semantics { contentDescription = a.label + if (sel) ", selected" else "" }
+                                    .clickable { vm.update { it.copy(accentArgb = a.argb, activeThemeId = null, matchWallpaperAccent = false) } },
                             )
                         }
                     }
@@ -215,7 +234,7 @@ fun CustomizeScreen(vm: LauncherViewModel, startTab: Int) {
                     GlassGroup {
                         SettingRow(Icons.Filled.AutoAwesome, Pink, "Themes", onClick = { vm.screen = Screen.Themes })
                         RowDivider()
-                        SettingRow(Icons.Filled.Restore, Gray, "Reset look to default", chevron = false, onClick = { vm.resetLook() })
+                        SettingRow(Icons.Filled.Restore, Gray, "Reset look to default", subtitle = "Colors, glass, icons and wallpaper. Your apps and layout stay.", chevron = false, onClick = { confirmReset = true })
                     }
                 }
             }

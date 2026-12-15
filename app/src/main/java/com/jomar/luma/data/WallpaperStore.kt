@@ -19,6 +19,7 @@ import android.view.WindowManager
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import com.jomar.luma.core.WallpaperColors
 import com.jomar.luma.core.WallpaperPreset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -28,7 +29,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 @Immutable
-class WallpaperImages(val sharp: ImageBitmap, val frosted: ImageBitmap, val luma: Float, val source: Bitmap)
+class WallpaperImages(val sharp: ImageBitmap, val frosted: ImageBitmap, val luma: Float, val source: Bitmap, val accent: Long?)
 
 /**
  * Wallpapers are decoded off the main thread at screen size. The "glass" look uses a tiny, pre-blurred
@@ -39,6 +40,26 @@ class WallpaperStore(private val context: Context) {
     val wallpaperFile = File(context.filesDir, "wallpaper.jpg")
     private val backupFile = File(context.filesDir, "wallpaper_prev.jpg")
     val photoFile = File(context.filesDir, "photo_widget.jpg")
+    val pendingFile = File(context.filesDir, "wallpaper_pending.jpg")
+
+    /** Full-size preview of a preset or of the picked photo, for the before/after view. */
+    suspend fun previewPreset(preset: WallpaperPreset): ImageBitmap = withContext(Dispatchers.Default) {
+        val (w, h) = screenSize()
+        WallpaperPainter.render(preset, (w / 2).coerceAtLeast(270), (h / 2).coerceAtLeast(585)).asImageBitmap()
+    }
+
+    suspend fun previewPending(): ImageBitmap? = withContext(Dispatchers.IO) {
+        if (!pendingFile.exists()) null else BitmapFactory.decodeFile(pendingFile.path, BitmapFactory.Options().apply { inSampleSize = 2 })?.asImageBitmap()
+    }
+
+    fun commitPending(): Boolean {
+        if (!pendingFile.exists()) return false
+        pendingFile.copyTo(wallpaperFile, overwrite = true)
+        pendingFile.delete()
+        return true
+    }
+
+    fun discardPending() { pendingFile.delete() }
 
     fun screenSize(): Pair<Int, Int> {
         val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -129,7 +150,9 @@ class WallpaperStore(private val context: Context) {
         val sharp = (if (custom && wallpaperFile.exists()) BitmapFactory.decodeFile(wallpaperFile.path) else null)
             ?: WallpaperPainter.render(preset, w, h)
         val frosted = Frost.make(sharp)
-        WallpaperImages(sharp.asImageBitmap(), frosted.asImageBitmap(), Frost.averageLuma(frosted), sharp)
+        val px = IntArray(frosted.width * frosted.height)
+        frosted.getPixels(px, 0, frosted.width, 0, 0, frosted.width, frosted.height)
+        WallpaperImages(sharp.asImageBitmap(), frosted.asImageBitmap(), Frost.averageLuma(frosted), sharp, WallpaperColors.accentFrom(px))
     }
 
     suspend fun loadPhoto(): ImageBitmap? = withContext(Dispatchers.IO) {

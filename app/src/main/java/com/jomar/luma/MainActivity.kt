@@ -86,11 +86,11 @@ fun LumaApp(vm: LauncherViewModel) {
         Unit
     }
 
-    LumaTheme(s, st.powerSave) {
+    LumaTheme(s, st.powerSave, wp) {
         val reduce = com.jomar.luma.ui.LocalGlass.current.reduceMotion
-        BackHandler(enabled = vm.screen != Screen.Home) { vm.screen = vm.screen.parent() }
+        BackHandler(enabled = vm.screen != Screen.Home || vm.editingHome) { if (vm.editingHome && vm.screen == Screen.Home) vm.editingHome = false else vm.screen = vm.screen.parent() }
         Box(Modifier.fillMaxSize()) {
-            WallpaperBackdrop(wp, frosted = false, dim = s.wallpaperDim)
+            WallpaperBackdrop(wp, frosted = false, dim = maxOf(s.wallpaperDim, com.jomar.luma.core.WallpaperColors.legibility(wp?.luma ?: 0f).homeScrim))
             if (vm.ready) HomeScreen(vm, askDefault)
             AnimatedContent(
                 targetState = vm.screen,
@@ -116,6 +116,10 @@ fun LumaApp(vm: LauncherViewModel) {
                     Screen.Accessibility -> OverlayScaffold(wp) { AccessibilityScreen(vm) }
                     Screen.About -> OverlayScaffold(wp) { AboutScreen(vm) }
                 }
+            }
+            vm.wallpaperPreview?.let { pv -> WallpaperCompareSheet(wp, pv, onApply = { vm.applyPreview() }, onCancel = { vm.cancelPreview() }) }
+            if (vm.ready && !s.onboardingDone && s.layoutInitialized) {
+                OnboardingSheet(vm, st.isDefaultHome, wp, onSetDefault = askDefault, onFinish = { vm.update { it.copy(onboardingDone = true) } })
             }
         }
     }

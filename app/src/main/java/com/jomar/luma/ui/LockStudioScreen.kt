@@ -29,6 +29,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.jomar.luma.LauncherViewModel
 import com.jomar.luma.Screen
 import com.jomar.luma.core.ClockStyle
+import com.jomar.luma.data.LockClockColor
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -64,7 +65,12 @@ fun LockStudioScreen(vm: LauncherViewModel) {
                             ClockText(time, family, weight, size, Color.Black.copy(alpha = 0.55f),
                                 Modifier.offset(2.dp, 4.dp).then(if (Build.VERSION.SDK_INT >= 31) Modifier.blur(6.dp) else Modifier))
                         }
-                        ClockText(time, family, weight, size, Color.White.copy(alpha = 0.95f), Modifier)
+                        val clockColor = when (s.lockClockColor) {
+                            LockClockColor.WHITE -> Color.White.copy(alpha = 0.96f)
+                            LockClockColor.ACCENT -> androidx.compose.ui.graphics.lerp(t.accent, Color.White, 0.25f)
+                            LockClockColor.SOFT -> Color.White.copy(alpha = 0.7f)
+                        }
+                        ClockText(time, family, weight, size, clockColor, Modifier)
                     }
                     if (s.lockWidgets) {
                         Row(Modifier.padding(top = 4.dp).glass(RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -100,6 +106,12 @@ fun LockStudioScreen(vm: LauncherViewModel) {
                     vm.update { it.copy(lockClock = ClockStyle.entries[(it.lockClock.ordinal + 1) % ClockStyle.entries.size]) }
                 })
                 RowDivider0()
+                SettingRow(null, title = "Clock Color", value = s.lockClockColor.label, onClick = {
+                    vm.update { it.copy(lockClockColor = LockClockColor.entries[(it.lockClockColor.ordinal + 1) % LockClockColor.entries.size]) }
+                })
+                RowDivider0()
+                SettingRow(null, title = "Wallpaper", value = "Change", onClick = { vm.screen = Screen.Customize(0) })
+                RowDivider0()
                 SwitchRow(null, title = "Widgets", checked = s.lockWidgets) { v -> vm.update { it.copy(lockWidgets = v) } }
                 RowDivider0()
                 SwitchRow(null, title = "Notifications", checked = s.lockNotifications) { v -> vm.update { it.copy(lockNotifications = v) } }
@@ -121,5 +133,5 @@ private fun ClockText(text: String, family: FontFamily, weight: FontWeight, size
 
 @Composable
 private fun RowDivider0() {
-    Box(Modifier.padding(start = 14.dp).fillMaxWidth().height(0.6.dp).background(LocalGlass.current.text.copy(alpha = 0.08f)))
+    Box(Modifier.padding(start = 14.dp).fillMaxWidth().height(0.6.dp).background(LocalGlass.current.separator))
 }

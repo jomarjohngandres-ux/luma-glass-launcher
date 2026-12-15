@@ -39,7 +39,8 @@ import com.jomar.luma.Screen
 import com.jomar.luma.data.AppEntry
 import com.jomar.luma.data.HomeWidget
 import java.time.LocalDateTime
-import java.time.YearMonth
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import java.time.format.TextStyle as JTextStyle
 import java.util.Locale
 
@@ -89,10 +90,17 @@ fun HomeScreen(vm: LauncherViewModel, onRequestDefault: () -> Unit) {
                     onVerticalDrag = { change, dy -> total += dy; change.consume() },
                 )
             }
-            .pointerInput(Unit) { detectTapGestures(onLongPress = { vm.screen = Screen.Customize(0) }) },
+            .pointerInput(Unit) { detectTapGestures(onLongPress = { vm.editingHome = true }, onTap = { if (vm.editingHome) vm.editingHome = false }) },
     ) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            if (!status.isDefaultHome && !s.onboardingDismissed) {
+            if (vm.editingHome) {
+                EditBar(
+                    onCustomize = { vm.editingHome = false; vm.screen = Screen.Customize(0) },
+                    onWidgets = { vm.editingHome = false; vm.screen = Screen.WidgetSettings },
+                    onAdd = { vm.screen = Screen.Drawer() },
+                    onDone = { vm.editingHome = false },
+                )
+            } else if (!status.isDefaultHome && !s.onboardingDismissed && s.onboardingDone) {
                 DefaultHomeBanner(onSet = onRequestDefault, onDismiss = { vm.update { it.copy(onboardingDismissed = true) } })
             }
             HorizontalPager(state = pager, modifier = Modifier.weight(1f), beyondViewportPageCount = 0) { page ->
@@ -127,7 +135,14 @@ fun HomeScreen(vm: LauncherViewModel, onRequestDefault: () -> Unit) {
                             pageApps = homeApps.drop(start).take(count)
                         }
                     }
-                    AppGrid(pageApps, cols, onOpen = { vm.launch(it) }, onMenu = { menuFor = it })
+                    if (page == 0 && homeApps.isEmpty() && apps.isNotEmpty() && s.layoutInitialized) {
+                        EmptyState(Icons.Filled.Apps, "Your Home is empty", "Add apps from the App Library, or long-press any app there.",
+                            actionText = "Open App Library", onAction = { vm.screen = Screen.Drawer() })
+                    }
+                    AppGrid(pageApps, cols, editing = vm.editingHome,
+                        onOpen = { if (vm.editingHome) menuFor = it else vm.launch(it) },
+                        onMenu = { menuFor = it },
+                        onRemove = { vm.removeFromHome(it.key) })
                 }
             }
             if (pageCount > 1) PageDots(pageCount, pager.currentPage)
@@ -143,13 +158,16 @@ fun HomeScreen(vm: LauncherViewModel, onRequestDefault: () -> Unit) {
 }
 
 @Composable
-private fun AppGrid(apps: List<AppEntry>, cols: Int, onOpen: (AppEntry) -> Unit, onMenu: (AppEntry) -> Unit) {
+private fun AppGrid(apps: List<AppEntry>, cols: Int, editing: Boolean, onOpen: (AppEntry) -> Unit, onMenu: (AppEntry) -> Unit, onRemove: (AppEntry) -> Unit) {
     Column(Modifier.fillMaxWidth()) {
         apps.chunked(cols).forEach { row ->
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                 row.forEach { app ->
                     key(app.key) {
-                        AppIconTile(app, onClick = { onOpen(app) }, onLongClick = { onMenu(app) }, modifier = Modifier.weight(1f))
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
+                            AppIconTile(app, onClick = { onOpen(app) }, onLongClick = { onMenu(app) }, modifier = Modifier.fillMaxWidth())
+                            if (editing) RemoveBadge(app.label) { onRemove(app) }
+                        }
                     }
                 }
                 repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
@@ -159,11 +177,31 @@ private fun AppGrid(apps: List<AppEntry>, cols: Int, onOpen: (AppEntry) -> Unit,
 }
 
 @Composable
+private fun RemoveBadge(label: String, onClick: () -> Unit) {
+    Box(
+        Modifier.padding(end = 46.dp).size(26.dp).clip(CircleShape).glass(CircleShape, strong = true)
+            .clickable(onClickLabel = "Remove $label from Home", onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Icon(Icons.Filled.Remove, "Remove $label from Home", tint = Color.White, modifier = Modifier.size(16.dp)) }
+}
+
+@Composable
+private fun EditBar(onCustomize: () -> Unit, onWidgets: () -> Unit, onAdd: () -> Unit, onDone: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        GlassButton("Add", Icons.Filled.Add, onClick = onAdd)
+        GlassButton("Widgets", Icons.Filled.Widgets, onClick = onWidgets)
+        GlassButton("Style", Icons.Filled.Palette, onClick = onCustomize)
+        Spacer(Modifier.weight(1f))
+        GlassButton("Done", accent = true, onClick = onDone)
+    }
+}
+
+@Composable
 private fun PageDots(count: Int, current: Int) {
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.Center) {
         repeat(count) { i ->
-            Box(Modifier.padding(horizontal = 4.dp).size(if (i == current) 7.dp else 6.dp).clip(CircleShape)
-                .background(Color.White.copy(alpha = if (i == current) 0.95f else 0.35f)))
+            Box(Modifier.padding(horizontal = 3.dp).height(6.dp).width(if (i == current) 16.dp else 6.dp).clip(CircleShape)
+                .background(Color.White.copy(alpha = if (i == current) 0.92f else 0.38f)))
         }
     }
 }
@@ -225,32 +263,29 @@ private fun WidgetSlot(w: HomeWidget, modifier: Modifier, vm: LauncherViewModel,
 @Composable
 fun CalendarWidget(now: LocalDateTime, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val t = LocalGlass.current
-    val ym = YearMonth.from(now)
-    val first = ym.atDay(1).dayOfWeek.value % 7 // Sunday = 0
-    val days = ym.lengthOfMonth()
-    GlassCard(modifier, onClick = onClick) {
-        Column(Modifier.fillMaxSize().padding(14.dp)) {
-            Text(now.dayOfWeek.getDisplayName(JTextStyle.SHORT, Locale.getDefault()), color = Color.White, fontSize = 13.sp)
-            Text(now.dayOfMonth.toString(), color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Light, lineHeight = 36.sp)
-            Text(now.month.getDisplayName(JTextStyle.FULL, Locale.getDefault()), color = Color.White, fontSize = 13.sp)
-            Spacer(Modifier.height(6.dp))
-            val cells = first + days
-            val rows = (cells + 6) / 7
-            Column(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.SpaceEvenly) {
-                for (r in 0 until rows) {
-                    Row(Modifier.fillMaxWidth()) {
-                        for (c in 0 until 7) {
-                            val d = r * 7 + c - first + 1
-                            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                                if (d in 1..days) {
-                                    val today = d == now.dayOfMonth
-                                    Text(
-                                        d.toString(), fontSize = 7.5.sp, lineHeight = 9.sp, textAlign = TextAlign.Center,
-                                        color = if (today) Color(0xFF0B0E16) else Color.White.copy(alpha = 0.8f),
-                                        modifier = if (today) Modifier.clip(CircleShape).background(t.accent).padding(horizontal = 3.dp) else Modifier,
-                                    )
-                                }
-                            }
+    val today = now.toLocalDate()
+    val weekStart = today.minusDays((today.dayOfWeek.value % 7).toLong()) // Sunday first
+    val desc = "Calendar, " + now.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.getDefault()))
+    GlassCard(modifier.semantics(mergeDescendants = true) { contentDescription = desc }, onClick = onClick) {
+        Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            Column {
+                Text(now.dayOfWeek.getDisplayName(JTextStyle.FULL, Locale.getDefault()).uppercase(), color = t.accent, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp, maxLines = 1)
+                Text(now.dayOfMonth.toString(), color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Light, lineHeight = 42.sp)
+                Text(now.month.getDisplayName(JTextStyle.FULL, Locale.getDefault()) + " " + now.year, color = Color.White.copy(alpha = 0.8f), fontSize = 12.5.sp, maxLines = 1)
+            }
+            Row(Modifier.fillMaxWidth()) {
+                for (i in 0 until 7) {
+                    val d = weekStart.plusDays(i.toLong())
+                    val isToday = d == today
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(d.dayOfWeek.getDisplayName(JTextStyle.NARROW, Locale.getDefault()), color = Color.White.copy(alpha = 0.6f), fontSize = 10.5.sp, maxLines = 1)
+                        Box(
+                            Modifier.padding(top = 2.dp).size(22.dp).clip(CircleShape).background(if (isToday) t.accent else Color.Transparent),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(d.dayOfMonth.toString(), fontSize = 11.sp, maxLines = 1,
+                                color = if (isToday) Color(0xFF0B0E16) else Color.White.copy(alpha = 0.9f),
+                                fontWeight = if (isToday) FontWeight.SemiBold else FontWeight.Normal)
                         }
                     }
                 }
@@ -262,7 +297,8 @@ fun CalendarWidget(now: LocalDateTime, modifier: Modifier = Modifier, onClick: (
 @Composable
 fun BatteryWidget(percent: Int, charging: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val ring = if (percent <= 20 && !charging) Color(0xFFFF5A5F) else Color(0xFF3DDC84)
-    GlassCard(modifier, onClick = onClick) {
+    val desc = "Battery $percent percent" + if (charging) ", charging" else ""
+    GlassCard(modifier.semantics(mergeDescendants = true) { contentDescription = desc }, onClick = onClick) {
         Column(Modifier.fillMaxSize().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Box(Modifier.size(66.dp), contentAlignment = Alignment.Center) {
                 Canvas(Modifier.fillMaxSize()) {

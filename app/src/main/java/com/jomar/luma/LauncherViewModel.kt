@@ -72,7 +72,10 @@ fun Screen.parent(): Screen = when (this) {
     else -> Screen.Settings
 }
 
-data class ChatLine(val fromUser: Boolean, val text: String)
+data class ChatLine(val fromUser: Boolean, val text: String, val actions: List<LauncherAction> = emptyList(), val pending: Boolean = false)
+
+/** A wallpaper the user is previewing before Apply. */
+data class WallpaperPreview(val image: ImageBitmap, val preset: WallpaperPreset?)
 
 class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private val ctx: Context get() = getApplication()
@@ -118,6 +121,10 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     val chat = mutableStateListOf<ChatLine>()
     var homeResetTick by mutableStateOf(0)
         private set
+    var editingHome by mutableStateOf(false)
+    var wallpaperPreview by mutableStateOf<WallpaperPreview?>(null)
+        private set
+    var brightnessExplain by mutableStateOf(false)
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
@@ -200,7 +207,32 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun onHomePressed() {
+        editingHome = false
         if (screen != Screen.Home) screen = Screen.Home else homeResetTick++
+    }
+
+    // ----- wallpaper preview (before / after, then Apply or Cancel) -----
+    fun previewPreset(p: WallpaperPreset) = viewModelScope.launch {
+        wallpaperStore.discardPending()
+        wallpaperPreview = WallpaperPreview(wallpaperStore.previewPreset(p), p)
+    }
+
+    fun previewPhoto(uri: Uri) = viewModelScope.launch {
+        if (wallpaperStore.importFromUri(uri, wallpaperStore.pendingFile)) {
+            wallpaperStore.previewPending()?.let { wallpaperPreview = WallpaperPreview(it, null) } ?: toast("Couldn't open that picture")
+        } else toast("Couldn't open that picture")
+    }
+
+    fun applyPreview() = viewModelScope.launch {
+        val pv = wallpaperPreview ?: return@launch
+        wallpaperPreview = null
+        if (pv.preset != null) choosePreset(pv.preset)
+        else if (wallpaperStore.commitPending()) update { it.copy(customWallpaper = true, wallpaperVersion = it.wallpaperVersion + 1, activeThemeId = null) }
+    }
+
+    fun cancelPreview() {
+        wallpaperPreview = null
+        wallpaperStore.discardPending()
     }
 
     fun update(transform: (LauncherSettings) -> LauncherSettings) {
@@ -326,7 +358,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         it.copy(
             accentArgb = d.accentArgb, glassEnabled = d.glassEnabled, glassOpacity = d.glassOpacity, cornerRadius = d.cornerRadius,
             iconSize = d.iconSize, showLabels = d.showLabels, columns = d.columns, themeMode = d.themeMode,
-            wallpaperPreset = d.wallpaperPreset, customWallpaper = false, activeThemeId = null,
+            wallpaperPreset = d.wallpaperPreset, customWallpaper = false, activeThemeId = null, matchWallpaperAccent = false,
         )
     }
 
@@ -342,10 +374,10 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             is ParseResult.Actions -> {
                 if (r.needsConfirmation) {
                     pendingCommand = r
-                    chat += ChatLine(false, "I'll do this after you confirm:\n" + r.summary)
+                    chat += ChatLine(false, "This changes ${r.actions.size} settings. Confirm to apply:", r.actions, pending = true)
                 } else {
                     execute(r.actions)
-                    chat += ChatLine(false, "Done: " + r.summary)
+                    chat += ChatLine(false, "Done.", r.actions)
                 }
             }
         }
@@ -354,8 +386,10 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     fun confirmCommand(yes: Boolean) {
         val r = pendingCommand ?: return
         pendingCommand = null
+        val i = chat.indexOfLast { it.pending }
+        if (i >= 0) chat[i] = chat[i].copy(pending = false)
         if (yes) {
-            execute(r.actions); chat += ChatLine(false, "Done.")
+            execute(r.actions); chat += ChatLine(false, "Applied ${r.actions.size} changes.")
         } else chat += ChatLine(false, "Okay, nothing changed.")
     }
 

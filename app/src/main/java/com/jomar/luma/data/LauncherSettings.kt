@@ -7,6 +7,8 @@ import com.jomar.luma.core.PerformanceMode
 import com.jomar.luma.core.ThemeMode
 import com.jomar.luma.core.WallpaperPreset
 
+enum class LockClockColor(val label: String) { WHITE("White"), ACCENT("Accent"), SOFT("Soft") }
+
 enum class HomeWidget(val label: String) { CALENDAR("Calendar"), BATTERY("Battery"), PHOTO("Photo") }
 
 data class LauncherSettings(
@@ -40,4 +42,7 @@ data class LauncherSettings(
     val activeThemeId: String? = null,
     val revertSnapshot: String? = null,
     val onboardingDismissed: Boolean = false,
+    val onboardingDone: Boolean = false,
+    val matchWallpaperAccent: Boolean = false,
+    val lockClockColor: LockClockColor = LockClockColor.WHITE,
 )

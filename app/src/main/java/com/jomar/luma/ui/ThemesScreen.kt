@@ -73,38 +73,46 @@ fun ThemesScreen(vm: LauncherViewModel) {
 
     vm.pendingTheme?.let { pkg ->
         val m = pkg.manifest
-        Dialog(onDismissRequest = { vm.dismissThemeDialogs() }) {
-            Column(Modifier.width(310.dp).glass(RoundedCornerShape(26.dp), strong = true).padding(20.dp)) {
-                Text("Apply theme?", color = t.text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Swatches(m); Spacer(Modifier.width(12.dp))
-                    Column {
-                        Text(m.name, color = t.text, fontSize = 15.sp)
-                        Text(listOf(m.author, m.license).filter { it.isNotBlank() }.joinToString(" · "), color = t.text2, fontSize = 12.sp)
-                    }
-                }
-                if (m.description.isNotBlank()) Text(m.description, color = t.text2, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
-                Text("From a local file · ${pkg.totalBytes / 1024} KB · " + (if (m.wallpaperPath != null) "includes a wallpaper" else "colors only"),
-                    color = t.text2, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
-                Spacer(Modifier.height(16.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    GlassButton("Cancel", modifier = Modifier.weight(1f)) { vm.dismissThemeDialogs() }
-                    GlassButton("Apply", modifier = Modifier.weight(1f), accent = true) { vm.confirmPendingTheme() }
-                }
+        GlassDialog("Apply theme?", onDismiss = { vm.dismissThemeDialogs() }, confirmText = "Apply", onConfirm = { vm.confirmPendingTheme() }) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ThemeChip("Before", s.accentArgb, s.glassOpacity, s.cornerRadius, Modifier.weight(1f))
+                ThemeChip("After", m.palette.accent, m.glass.opacity, m.glass.cornerRadiusDp, Modifier.weight(1f), highlight = true)
             }
+            Spacer(Modifier.height(12.dp))
+            Text(m.name, color = t.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            val credit = listOf(if (m.author.isNotBlank()) "by ${m.author}" else "", if (m.license.isNotBlank()) "license ${m.license}" else "").filter { it.isNotBlank() }
+            if (credit.isNotEmpty()) Text(credit.joinToString(" · "), color = t.text2, fontSize = 12.5.sp)
+            if (m.description.isNotBlank()) Text(m.description, color = t.text2, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+            Text("Local file · ${pkg.totalBytes / 1024} KB · " + (if (m.wallpaperPath != null) "includes a wallpaper" else "colors and glass only") + ". You can Revert anytime.",
+                color = t.text2, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
         }
     }
     vm.themeError?.let { errs ->
-        Dialog(onDismissRequest = { vm.dismissThemeDialogs() }) {
-            Column(Modifier.width(310.dp).glass(RoundedCornerShape(26.dp), strong = true).padding(20.dp)) {
-                Text("Theme not installed", color = t.text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(10.dp))
-                errs.take(6).forEach { Text("• $it", color = t.text2, fontSize = 13.sp, modifier = Modifier.padding(vertical = 2.dp)) }
-                Spacer(Modifier.height(14.dp))
-                GlassButton("OK", modifier = Modifier.fillMaxWidth()) { vm.dismissThemeDialogs() }
-            }
+        GlassDialog("Theme not installed", onDismiss = { vm.dismissThemeDialogs() }, dismissText = "OK") {
+            Text("Luma checked the file and stopped for safety:", color = t.text2, fontSize = 13.sp)
+            errs.take(6).forEach { Text("• $it", color = t.text, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp)) }
         }
+    }
+}
+
+@Composable
+private fun ThemeChip(label: String, accent: Long, opacity: Float, radius: Int, modifier: Modifier, highlight: Boolean = false) {
+    val t = LocalGlass.current
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier.fillMaxWidth().height(86.dp).clip(RoundedCornerShape(16.dp))
+                .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFF1B2A55), Color(0xFF07080D))))
+                .border(if (highlight) 2.dp else 0.8.dp, if (highlight) t.accent else Color.White.copy(alpha = 0.25f), RoundedCornerShape(16.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier.fillMaxWidth(0.72f).height(44.dp).clip(RoundedCornerShape(radius.coerceIn(4, 30).dp))
+                    .background(Color(0xFF1A1F2C).copy(alpha = opacity))
+                    .border(0.7.dp, Color.White.copy(alpha = 0.3f), RoundedCornerShape(radius.coerceIn(4, 30).dp)),
+                contentAlignment = Alignment.Center,
+            ) { Box(Modifier.size(14.dp).clip(CircleShape).background(Color(accent.toInt()))) }
+        }
+        Text(label, color = if (highlight) t.text else t.text2, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
     }
 }
 

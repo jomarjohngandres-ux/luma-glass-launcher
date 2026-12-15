@@ -12,11 +12,25 @@ Get the latest APK from **[Releases](../../releases/latest)**. Every push to `ma
 
 ## Install on Infinix (XOS, Android 14/15)
 
-1. Download `LumaGlass-v0.2.0.apk` on your phone and tap it.
+1. Download `LumaGlass-v0.3.0.apk` on your phone and tap it.
 2. If asked, allow **Install unknown apps** for your browser or Files app (Settings → Apps → Special app access → Install unknown apps).
 3. Open **Luma Glass**. Tap **Set** on the banner (or Settings → *Tap to set as default Home*) and pick **Luma Glass** as your Home app.
    Manual way: Settings → Apps → Default apps → Home app → Luma Glass.
 4. To go back to XOS Launcher, choose it again in *Default apps → Home app*.
+
+## What's new in 0.3.0 (Liquid Glass polish)
+
+- One design system: spacing, type, motion and glass tokens (`ui/Glass.kt`), one dialog shell, one empty/error state.
+- Wallpaper-aware glass: panels get denser and scrims stronger on bright wallpapers so white text stays readable; optional **Match wallpaper** accent sampled from the wallpaper (`core/WallpaperColors.kt`, unit tested).
+- Home **Edit mode** (long-press empty space): remove badges, Add / Widgets / Style / Done bar, empty-Home state.
+- Calendar widget redesigned as a readable week strip (no tiny month grid). Pill page indicator.
+- App Library: title, scrollable category chips, A–Z section headers, loading / no-results / empty states.
+- Assistant renamed **Launcher Assistant (on-device)**; suggestions come from installed apps; every reply shows action cards; multi-setting changes get inline Apply / Cancel.
+- Control Panel grouped into Connectivity, Display & sound, Media, Utilities; every tile says On / Off / Opens settings / Not available in text and to TalkBack; brightness explains the permission before asking.
+- Wallpaper before/after preview with Apply / Cancel (presets and photos). Theme import shows before/after, author and license.
+- Lock Screen Style: clock color option and wallpaper shortcut.
+- First-run onboarding: gestures explained, every gesture has a button, Make Luma my Home app.
+- Reset look now asks first.
 
 ## Features
 
@@ -31,7 +45,7 @@ Get the latest APK from **[Releases](../../releases/latest)**. Every push to `ma
 | Customize | Wallpaper (4 built-in + your photo), icon size, 3–6 columns, labels, 7 accent colors, glass on/off, opacity, roundness, Dark/Light/System |
 | Lock Screen Style | Preview studio: clock styles, 3D depth, widgets, sample notification, flashlight + camera buttons, set wallpaper on Android's lock screen |
 | Themes | Import/export data-only ZIP themes, preview before applying, one-tap revert, 4 built-in themes |
-| AI assistant | On-device typed commands, e.g. "Open YouTube", "Change wallpaper to black glass", "Enable dark mode", "Show my apps", "make the glass blue and darker" (asks to confirm). English + some Taglish ("buksan mo ang YouTube") |
+| Launcher Assistant | On-device typed commands (rule-based parser, not a cloud AI model), e.g. "Open YouTube", "Change wallpaper to black glass", "Enable dark mode", "Show my apps", "make the glass blue and darker" (asks to confirm). English + some Taglish ("buksan mo ang YouTube") |
 | Performance | Auto / Smooth / Battery Saver |
 
 ## Implemented, partial, unsupported (honest list)
