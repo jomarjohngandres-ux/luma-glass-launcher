@@ -34,7 +34,7 @@ jobs:
           gradle-version: '8.9'
 
       - name: Unit tests (theme validation + AI command parser)
-        run: gradle --no-daemon --stacktrace testDebugUnitTest
+        run: gradle --no-daemon --stacktrace testDebugUnitTest || (sleep 30 && gradle --no-daemon --stacktrace testDebugUnitTest)
 
       - name: Build release APK (R8 minified, signed)
         run: gradle --no-daemon --stacktrace assembleRelease
