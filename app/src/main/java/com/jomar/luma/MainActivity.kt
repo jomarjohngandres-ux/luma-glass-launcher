@@ -89,6 +89,13 @@ fun LumaApp(vm: LauncherViewModel) {
     LumaTheme(s, st.powerSave, wp) {
         val reduce = com.jomar.luma.ui.LocalGlass.current.reduceMotion
         BackHandler(enabled = vm.screen != Screen.Home || vm.editingHome) { if (vm.editingHome && vm.screen == Screen.Home) vm.editingHome = false else vm.screen = vm.screen.parent() }
+        // Adaptive contrast: dark status-bar icons over a bright Home wallpaper.
+        val view = androidx.compose.ui.platform.LocalView.current
+        val lightBars = com.jomar.luma.ui.LocalGlass.current.homeTextDark && vm.screen == Screen.Home && vm.wallpaperPreview == null
+        androidx.compose.runtime.LaunchedEffect(lightBars) {
+            val win = (view.context as? android.app.Activity)?.window ?: return@LaunchedEffect
+            androidx.core.view.WindowCompat.getInsetsController(win, view).isAppearanceLightStatusBars = lightBars
+        }
         Box(Modifier.fillMaxSize()) {
             WallpaperBackdrop(wp, frosted = false, dim = maxOf(s.wallpaperDim, com.jomar.luma.core.WallpaperColors.legibility(wp?.luma ?: 0f).homeScrim))
             if (vm.ready) HomeScreen(vm, askDefault)
@@ -105,6 +112,7 @@ fun LumaApp(vm: LauncherViewModel) {
                     Screen.Home -> Unit
                     is Screen.Drawer -> OverlayScaffold(wp) { DrawerScreen(vm, screen) }
                     Screen.Control -> OverlayScaffold(wp) { ControlPanelScreen(vm) }
+                    Screen.Spotlight -> OverlayScaffold(wp) { SpotlightScreen(vm) }
                     Screen.Settings -> OverlayScaffold(wp) { SettingsScreen(vm, askDefault) }
                     is Screen.Customize -> OverlayScaffold(wp) { CustomizeScreen(vm, screen.tab) }
                     Screen.HomeSettings -> OverlayScaffold(wp) { HomeSettingsScreen(vm) }

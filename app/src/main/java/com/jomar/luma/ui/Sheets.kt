@@ -79,15 +79,17 @@ fun OnboardingSheet(vm: LauncherViewModel, isDefaultHome: Boolean, images: Wallp
                 modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = Space.xs))
             Spacer(Modifier.height(Space.xl))
             GlassGroup(Modifier.padding(horizontal = 0.dp)) {
-                Tip(Icons.Filled.ArrowUpward, "Swipe up", "Open the App Library")
+                Tip(Icons.Filled.ArrowDownward, "Swipe down", "Search apps, contacts and the web")
                 RowDivider()
-                Tip(Icons.Filled.ArrowDownward, "Swipe down", "Open the Control Panel")
+                Tip(Icons.Filled.SouthWest, "Swipe down from the top-right", "Control Center")
                 RowDivider()
-                Tip(Icons.Filled.TouchApp, "Long-press empty space", "Edit Home: add, remove, widgets, style")
+                Tip(Icons.Filled.East, "Swipe right on the first page", "Today: batteries, events, music, screen time")
                 RowDivider()
-                Tip(Icons.Filled.Apps, "Long-press an app", "Move it, dock it, hide it, or uninstall")
+                Tip(Icons.Filled.West, "Swipe left past the last page", "App Library with smart folders")
+                RowDivider()
+                Tip(Icons.Filled.TouchApp, "Long-press empty space", "Jiggle mode: drag to move, drop on an app to make a folder")
             }
-            Text("Every gesture also has a button: Settings, the search bar and the Edit bar.", color = t.text2, fontSize = TypeScale.footnote,
+            Text("Every gesture also has a button: the Search pill, Settings and the Edit bar.", color = t.text2, fontSize = TypeScale.footnote,
                 modifier = Modifier.padding(horizontal = Space.s, vertical = Space.m))
             Spacer(Modifier.height(Space.s))
             if (!isDefaultHome) {

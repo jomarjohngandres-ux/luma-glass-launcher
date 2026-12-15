@@ -123,6 +123,19 @@ class SystemControls(private val context: Context) {
     fun requestWriteSettings() = open(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${app.packageName}")))
     fun openRotation() = open(Intent(Settings.ACTION_DISPLAY_SETTINGS))
 
+    /** Auto-rotate is a normal system setting: with "Modify system settings" allowed, Luma can switch it directly. */
+    fun autoRotate(): Boolean = try { Settings.System.getInt(app.contentResolver, Settings.System.ACCELEROMETER_ROTATION, 0) == 1 } catch (e: Exception) { false }
+    fun setAutoRotate(on: Boolean): Boolean {
+        if (!Settings.System.canWrite(app)) return false
+        return try { Settings.System.putInt(app.contentResolver, Settings.System.ACCELEROMETER_ROTATION, if (on) 1 else 0) } catch (e: Exception) { false }
+    }
+    fun webSearch(q: String): Boolean {
+        val i = Intent(Intent.ACTION_WEB_SEARCH).putExtra(android.app.SearchManager.QUERY, q)
+        return try { context.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true } catch (e: Exception) {
+            open(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(q))))
+        }
+    }
+
     fun setVolume(v: Float) {
         try {
             val audio = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager

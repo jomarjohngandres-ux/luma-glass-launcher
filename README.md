@@ -12,11 +12,22 @@ Get the latest APK from **[Releases](../../releases/latest)**. Every push to `ma
 
 ## Install on Infinix (XOS, Android 14/15)
 
-1. Download `LumaGlass-v0.3.0.apk` on your phone and tap it.
+1. Download `LumaGlass-v0.4.0.apk` on your phone and tap it.
 2. If asked, allow **Install unknown apps** for your browser or Files app (Settings → Apps → Special app access → Install unknown apps).
 3. Open **Luma Glass**. Tap **Set** on the banner (or Settings → *Tap to set as default Home*) and pick **Luma Glass** as your Home app.
    Manual way: Settings → Apps → Default apps → Home app → Luma Glass.
 4. To go back to XOS Launcher, choose it again in *Default apps → Home app*.
+
+## What's new in 0.4.0
+
+- **Pages:** Today view (swipe right on the first page), Home pages on a fixed columns × 6 grid, App Library (swipe left past the last page) with smart folders: Social, Productivity, Games, Entertainment, Utilities, plus Recent apps and search.
+- **Spotlight:** swipe down anywhere on Home. Searches apps, recent apps, contacts (only after you allow it) and hands web searches to your browser. Luma doesn't fetch web suggestions itself.
+- **Control Center:** swipe down from the top-right. Connectivity block, Now Playing (needs Notification access), flashlight, auto-rotate (direct, with "Modify system settings"), location, camera, tall brightness and volume sliders.
+- **Jiggle mode:** long-press empty space. Icons wobble (not in Reduce Motion / Battery Saver), drag to reorder, hold at the screen edge to change page, drop on an app to make a folder, drop on the dock to pin, minus badge for remove / hide / uninstall, "+" for widgets and look.
+- **Folders:** rename, take apps out; a folder with one app left turns back into the app. Uninstalled apps are cleaned out automatically.
+- **Icons:** adaptive icons drawn full-bleed and clipped to Squircle, Rounded or Circle; Default, Dark and Tinted styles.
+- **Adaptive contrast:** dark labels and status-bar icons on very bright wallpapers.
+- **Today widgets:** phone + Bluetooth earbud batteries (rings), upcoming calendar events, Now Playing with controls, Screen Time. Each asks for its permission only when you tap Allow.
 
 ## What's new in 0.3.0 (Liquid Glass polish)
 

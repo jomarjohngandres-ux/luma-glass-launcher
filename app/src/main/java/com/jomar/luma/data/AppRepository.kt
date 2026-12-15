@@ -20,7 +20,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 
-enum class AppCategory(val title: String) { GAMES("Games"), SOCIAL("Social"), TOOLS("Tools"), MEDIA("Media") }
+enum class AppCategory(val title: String) { SOCIAL("Social"), PRODUCTIVITY("Productivity"), GAMES("Games"), ENTERTAINMENT("Entertainment"), UTILITIES("Utilities") }
 
 @Immutable
 data class AppEntry(
@@ -30,12 +30,32 @@ data class AppEntry(
     val className: String,
     val category: AppCategory,
     val icon: ImageBitmap,
+    /** true when [icon] is a full-bleed adaptive icon that the UI clips to the chosen shape. */
+    val fullBleed: Boolean = false,
 )
 
 class AppRepository(private val context: Context) {
     private val pm: PackageManager = context.packageManager
     private val iconPx = (context.resources.displayMetrics.density * 64).toInt().coerceIn(96, 192)
-    private val iconCache = ConcurrentHashMap<String, ImageBitmap>()
+    private val iconCache = ConcurrentHashMap<String, Pair<ImageBitmap, Boolean>>()
+
+    /**
+     * Adaptive icons are drawn unmasked (background + foreground, visible 72/108 area) so Luma can apply
+     * one consistent shape. Legacy icons are kept as they are and sit on a glass tile.
+     */
+    private fun renderIcon(d: android.graphics.drawable.Drawable): Pair<ImageBitmap, Boolean> {
+        if (Build.VERSION.SDK_INT >= 26 && d is android.graphics.drawable.AdaptiveIconDrawable) {
+            val bmp = android.graphics.Bitmap.createBitmap(iconPx, iconPx, android.graphics.Bitmap.Config.ARGB_8888)
+            val c = android.graphics.Canvas(bmp)
+            val inset = iconPx / 4
+            listOfNotNull(d.background, d.foreground).forEach { layer ->
+                layer.setBounds(-inset, -inset, iconPx + inset, iconPx + inset)
+                layer.draw(c)
+            }
+            return bmp.asImageBitmap() to true
+        }
+        return d.toBitmap(iconPx, iconPx).asImageBitmap() to false
+    }
 
     @Suppress("DEPRECATION")
     private fun query(intent: Intent): List<ResolveInfo> =
@@ -52,8 +72,8 @@ class AppRepository(private val context: Context) {
                         try {
                             val ai = ri.activityInfo
                             val key = "${ai.packageName}/${ai.name}"
-                            val icon = iconCache.getOrPut(key) { ri.loadIcon(pm).toBitmap(iconPx, iconPx).asImageBitmap() }
-                            AppEntry(key, ri.loadLabel(pm).toString().trim(), ai.packageName, ai.name, categorize(ai.applicationInfo), icon)
+                            val icon = iconCache.getOrPut(key) { renderIcon(ri.loadIcon(pm)) }
+                            AppEntry(key, ri.loadLabel(pm).toString().trim(), ai.packageName, ai.name, categorize(ai.applicationInfo), icon.first, icon.second)
                         } catch (e: Exception) {
                             null
                         }
@@ -83,17 +103,12 @@ class AppRepository(private val context: Context) {
     private fun categorize(ai: ApplicationInfo): AppCategory {
         when (ai.category) {
             ApplicationInfo.CATEGORY_GAME -> return AppCategory.GAMES
-            ApplicationInfo.CATEGORY_SOCIAL, ApplicationInfo.CATEGORY_NEWS -> return AppCategory.SOCIAL
-            ApplicationInfo.CATEGORY_AUDIO, ApplicationInfo.CATEGORY_VIDEO, ApplicationInfo.CATEGORY_IMAGE -> return AppCategory.MEDIA
-            ApplicationInfo.CATEGORY_PRODUCTIVITY, ApplicationInfo.CATEGORY_MAPS -> return AppCategory.TOOLS
+            ApplicationInfo.CATEGORY_SOCIAL -> return AppCategory.SOCIAL
+            ApplicationInfo.CATEGORY_AUDIO, ApplicationInfo.CATEGORY_VIDEO, ApplicationInfo.CATEGORY_IMAGE, ApplicationInfo.CATEGORY_NEWS -> return AppCategory.ENTERTAINMENT
+            ApplicationInfo.CATEGORY_PRODUCTIVITY -> return AppCategory.PRODUCTIVITY
+            ApplicationInfo.CATEGORY_MAPS -> return AppCategory.UTILITIES
         }
-        val p = ai.packageName.lowercase()
-        return when {
-            listOf("facebook", "messenger", "instagram", "musically", "tiktok", "trill", "twitter", "discord", "telegram", "whatsapp", "viber", "snapchat", "reddit", "threads", "orca").any { it in p } -> AppCategory.SOCIAL
-            listOf("youtube", "netflix", "spotify", "music", "video", "photo", "gallery", "camera", "player", "crunchyroll", "viu", "bandlab").any { it in p } -> AppCategory.MEDIA
-            listOf("game", "mobile.legends", "moonton", "roblox", "supercell", "miHoYo".lowercase(), "garena").any { it in p } -> AppCategory.GAMES
-            else -> AppCategory.TOOLS
-        }
+        return categorizeByPackage(ai.packageName)
     }
 
     // ---------- Default layout ----------
@@ -132,5 +147,17 @@ class AppRepository(private val context: Context) {
             if (a.key !in picked && a.key !in dock) picked += a.key
         }
         return picked
+    }
+}
+
+/** Fallback when an app declares no category. Public and pure so it is unit tested. */
+fun categorizeByPackage(packageName: String): AppCategory {
+    val p = packageName.lowercase()
+    return when {
+        listOf("facebook.katana", "facebook.lite", "messenger", "facebook.orca", "instagram", "musically", "tiktok", "trill", "twitter", "discord", "telegram", "whatsapp", "viber", "snapchat", "reddit", "threads", "linkedin", "pinterest", "zhiliaoapp").any { it in p } -> AppCategory.SOCIAL
+        listOf("game", "mobile.legends", "moonton", "roblox", "supercell", "mihoyo", "garena", "tencent.ig", "pubg", "activision", "riotgames").any { it in p } -> AppCategory.GAMES
+        listOf("youtube", "netflix", "spotify", "music", "video", "crunchyroll", "viu", "iwant", "bandlab", "suno", "twitch", "player", "podcast", "anime").any { it in p } -> AppCategory.ENTERTAINMENT
+        listOf("docs", "sheets", "slides", "office", "word", "excel", "powerpoint", "gm", "mail", "outlook", "calendar", "drive", "notes", "keep", "classroom", "meet", "zoom", "teams", "notion", "canva", "chatgpt", "gemini", "translate", "dictionary").any { it in p } -> AppCategory.PRODUCTIVITY
+        else -> AppCategory.UTILITIES
     }
 }

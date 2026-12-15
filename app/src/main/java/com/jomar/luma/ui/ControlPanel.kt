@@ -31,6 +31,11 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.jomar.luma.LauncherViewModel
@@ -59,52 +64,64 @@ fun ControlPanelScreen(vm: LauncherViewModel) {
             Text(now.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault())), color = t.text, fontSize = 17.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
             Text("${st.batteryPercent}%  " + now.format(DateTimeFormatter.ofPattern("h:mm", Locale.getDefault())), color = t.text, fontSize = 17.sp, fontWeight = FontWeight.Medium)
         }
-        SectionLabel("Connectivity")
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            ToggleTile(Icons.Filled.Wifi, "Wi-Fi", TileState.of(st.wifi, opensSettings = true), Color(0xFF2F7BFF), Modifier.weight(1f)) { sys.openWifi() }
-            ToggleTile(Icons.Filled.Bluetooth, "Bluetooth", TileState.of(st.bluetooth, opensSettings = true), Color(0xFF2F7BFF), Modifier.weight(1f)) { sys.openBluetooth() }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            ToggleTile(Icons.Filled.SignalCellularAlt, "Mobile Data", TileState.SETTINGS, Color(0xFF30D158), Modifier.weight(1f)) { sys.openMobileData() }
-            ToggleTile(Icons.Filled.AirplanemodeActive, "Airplane", TileState.of(st.airplane, opensSettings = true), Color(0xFFFF9F0A), Modifier.weight(1f)) { sys.openAirplane() }
-        }
-        ToggleTile(Icons.Filled.LocationOn, "Location", TileState.of(st.location, opensSettings = true), Color(0xFF2F7BFF), Modifier.fillMaxWidth()) { sys.openLocation() }
+        var explainMedia by remember { mutableStateOf(false) }
+        LaunchedEffect(t.lite) { while (true) { vm.refreshNowPlaying(); if (t.lite) break; kotlinx.coroutines.delay(2500) } }
+        val rotation = remember(st) { sys.autoRotate() }
 
-        SectionLabel("Display & sound")
-        Column(Modifier.fillMaxWidth().glass().padding(vertical = 6.dp)) {
-            SliderLine(Icons.Filled.LightMode, "Brightness", bright, enabled = st.canWriteSettings,
-                onChange = { bright = it; sys.setBrightness(it) },
-                lockedText = "Allow access", onLocked = { vm.brightnessExplain = true })
-            SliderLine(Icons.AutoMirrored.Filled.VolumeUp, "Media volume", volume, enabled = true, onChange = { volume = it; sys.setVolume(it) })
-        }
-
-        SectionLabel("Media")
-        Row(Modifier.fillMaxWidth().glass().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(listOf(t.accent, Color(0xFFB39BFF)))), contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.MusicNote, null, tint = Color.White)
+        // Row 1: connectivity block + now playing
+        Row(Modifier.fillMaxWidth().height(172.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f).fillMaxHeight().glass(RoundedCornerShape(30.dp)).padding(14.dp), verticalArrangement = Arrangement.SpaceEvenly) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    RoundToggle(Icons.Filled.AirplanemodeActive, "Airplane mode", TileState.of(st.airplane, true), Color(0xFFFF9F0A)) { sys.openAirplane() }
+                    RoundToggle(Icons.Filled.SignalCellularAlt, "Mobile data", TileState.SETTINGS, Color(0xFF30D158)) { sys.openMobileData() }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    RoundToggle(Icons.Filled.Wifi, "Wi-Fi", TileState.of(st.wifi, true), Color(0xFF2F7BFF)) { sys.openWifi() }
+                    RoundToggle(Icons.Filled.Bluetooth, "Bluetooth", TileState.of(st.bluetooth, true), Color(0xFF2F7BFF)) { sys.openBluetooth() }
+                }
             }
-            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Text("Media controls", color = t.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                Text(if (sys.isMusicActive()) "Something is playing" else "Nothing playing", color = t.text2, fontSize = 12.sp)
+            Column(Modifier.weight(1f).fillMaxHeight().glass(RoundedCornerShape(30.dp)).padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                val np = vm.nowPlaying
+                Text(np?.title ?: if (vm.media.hasAccess()) "Not Playing" else "Media", color = t.text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(np?.artist?.ifBlank { np.app } ?: if (vm.media.hasAccess()) "Play something in any app" else "Tap to show song info", color = if (np == null && !vm.media.hasAccess()) t.accent else t.text2,
+                    fontSize = 12.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = if (np == null && !vm.media.hasAccess()) Modifier.clickable { explainMedia = true } else Modifier)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    MediaBtn(Icons.Filled.SkipPrevious, "Previous track") { vm.previousTrack() }
+                    MediaBtn(if (np?.playing == true) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (np?.playing == true) "Pause" else "Play") { vm.playPause() }
+                    MediaBtn(Icons.Filled.SkipNext, "Next track") { vm.nextTrack() }
+                }
             }
-            MediaBtn(Icons.Filled.SkipPrevious, "Previous track") { sys.mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS) }
-            MediaBtn(Icons.Filled.PlayArrow, "Play or pause") { sys.mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) }
-            MediaBtn(Icons.Filled.SkipNext, "Next track") { sys.mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT) }
         }
 
-        SectionLabel("Utilities")
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-            val torchState = if (!vm.torch.available) TileState.UNAVAILABLE else TileState.of(torchOn, opensSettings = false)
-            ToggleTile(if (torchOn) Icons.Filled.FlashlightOn else Icons.Filled.FlashlightOff, "Flashlight", torchState, Color(0xFFF5F7FC), Modifier.weight(1f)) { vm.toggleTorch() }
-            ToggleTile(Icons.Filled.PhotoCamera, "Camera", TileState.ACTION, Color(0xFF8A8F9C), Modifier.weight(1f)) { sys.openCamera() }
+        // Row 2: utility tiles + vertical sliders
+        Row(Modifier.fillMaxWidth().height(172.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val torchState = if (!vm.torch.available) TileState.UNAVAILABLE else TileState.of(torchOn, false)
+                    SquareToggle(if (torchOn) Icons.Filled.FlashlightOn else Icons.Filled.FlashlightOff, "Flashlight", torchState, Color(0xFFF5F7FC), Modifier.weight(1f)) { vm.toggleTorch() }
+                    SquareToggle(if (rotation) Icons.Filled.ScreenRotation else Icons.Filled.ScreenLockRotation, "Auto-rotate",
+                        if (st.canWriteSettings) TileState.of(rotation, false) else TileState.PERMISSION, Color(0xFFFF453A), Modifier.weight(1f)) { vm.toggleRotation() }
+                }
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SquareToggle(Icons.Filled.LocationOn, "Location", TileState.of(st.location, true), Color(0xFF2F7BFF), Modifier.weight(1f)) { sys.openLocation() }
+                    SquareToggle(Icons.Filled.PhotoCamera, "Camera", TileState.ACTION, Color(0xFF8A8F9C), Modifier.weight(1f)) { sys.openCamera() }
+                }
+            }
+            VerticalSlider(bright, Icons.Filled.LightMode, "Brightness", Modifier.width(76.dp).fillMaxHeight(), enabled = st.canWriteSettings,
+                onLocked = { vm.brightnessExplain = true }) { bright = it; sys.setBrightness(it) }
+            VerticalSlider(volume, Icons.AutoMirrored.Filled.VolumeUp, "Media volume", Modifier.width(76.dp).fillMaxHeight(), enabled = true) { volume = it; sys.setVolume(it) }
         }
+
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-            SquareBtn(Icons.Filled.ScreenRotation, "Display", Modifier.weight(1f)) { sys.openDisplay() }
+            SquareBtn(Icons.Filled.Brightness6, "Display", Modifier.weight(1f)) { sys.openDisplay() }
             SquareBtn(Icons.Filled.BatterySaver, "Battery", Modifier.weight(1f)) { sys.openBatterySaver() }
             SquareBtn(Icons.Filled.Settings, "Luma settings", Modifier.weight(1f)) { vm.screen = Screen.Settings }
         }
-        Text("Tiles marked \"Opens settings\" open Android's own panel: Android doesn't let launchers switch Wi-Fi, Bluetooth, data, airplane or location directly.",
+        Text("Wi-Fi, Bluetooth, data, airplane and location open Android's own panel: Android doesn't let launchers switch them directly. Flashlight, auto-rotate, brightness and volume change right here.",
             color = t.text2, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp))
+        if (explainMedia) MediaAccessDialog(vm) { explainMedia = false }
     }
 
     if (vm.brightnessExplain) {
@@ -124,7 +141,7 @@ fun ControlPanelScreen(vm: LauncherViewModel) {
 private enum class TileState(val label: String, val active: Boolean) {
     ON("On, opens settings", true), OFF("Off, opens settings", false),
     ON_DIRECT("On", true), OFF_DIRECT("Off", false),
-    SETTINGS("Opens settings", false), ACTION("Open", false), UNAVAILABLE("Not available", false);
+    SETTINGS("Opens settings", false), ACTION("Open", false), UNAVAILABLE("Not available", false), PERMISSION("Needs permission", false);
 
     companion object {
         fun of(on: Boolean, opensSettings: Boolean) = when {
@@ -143,50 +160,71 @@ private fun SectionLabel(text: String) {
 }
 
 @Composable
-private fun ToggleTile(icon: ImageVector, title: String, state: TileState, color: Color, modifier: Modifier, onClick: () -> Unit) {
+private fun RoundToggle(icon: ImageVector, title: String, state: TileState, color: Color, onClick: () -> Unit) {
+    val t = LocalGlass.current
+    Box(
+        Modifier.size(54.dp).clip(CircleShape)
+            .background(if (state.active) color else t.text.copy(alpha = 0.14f))
+            .semantics { contentDescription = title; stateDescription = state.label; role = Role.Button }
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, null, tint = Color.White, modifier = Modifier.size(24.dp)) }
+}
+
+@Composable
+private fun SquareToggle(icon: ImageVector, title: String, state: TileState, color: Color, modifier: Modifier, onClick: () -> Unit) {
     val t = LocalGlass.current
     val on = state.active
-    GlassCard(
-        modifier.height(84.dp).semantics(mergeDescendants = true) {
-            contentDescription = title
-            stateDescription = state.label
-            role = Role.Button
-        },
-        onClick = if (state == TileState.UNAVAILABLE) null else onClick,
+    val bg = if (on) color else Color.Transparent
+    Column(
+        modifier.fillMaxHeight().glass(RoundedCornerShape(24.dp), tint = if (on) color.copy(alpha = 0.92f) else null)
+            .semantics(mergeDescendants = true) { contentDescription = title; stateDescription = state.label; role = Role.Button }
+            .then(if (state == TileState.UNAVAILABLE) Modifier else Modifier.clickable(onClick = onClick))
+            .padding(10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
-        Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(40.dp).clip(CircleShape).background(if (on) color else t.text.copy(alpha = 0.12f)),
-                contentAlignment = Alignment.Center,
-            ) { Icon(icon, null, tint = if (on && color == Color(0xFFF5F7FC)) Color(0xFF0B0E16) else if (state == TileState.UNAVAILABLE) t.text2 else Color.White, modifier = Modifier.size(21.dp)) }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(title, color = if (state == TileState.UNAVAILABLE) t.text2 else t.text, fontSize = 14.5.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-                Text(state.label, color = t.text2, fontSize = 12.sp, maxLines = 2)
+        val fg = if (on && color == Color(0xFFF5F7FC)) Color(0xFF0B0E16) else if (state == TileState.UNAVAILABLE) t.text2 else if (on) Color.White else t.text
+        Icon(icon, null, tint = fg, modifier = Modifier.size(24.dp))
+        Text(state.label, color = fg.copy(alpha = 0.85f), fontSize = 10.5.sp, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
+        if (bg == Color.Transparent) Unit
+    }
+}
+
+/** Tall Liquid Glass slider: drag up/down, or use TalkBack's adjust actions. */
+@Composable
+private fun VerticalSlider(value: Float, icon: ImageVector, label: String, modifier: Modifier, enabled: Boolean, onLocked: (() -> Unit)? = null, onChange: (Float) -> Unit) {
+    val t = LocalGlass.current
+    var v by remember(value) { mutableFloatStateOf(value) }
+    var h by remember { mutableFloatStateOf(1f) }
+    Box(
+        modifier.clip(RoundedCornerShape(28.dp)).glass(RoundedCornerShape(28.dp))
+            .onSizeChanged { h = it.height.toFloat().coerceAtLeast(1f) }
+            .semantics {
+                contentDescription = label
+                stateDescription = if (enabled) "${(v * 100).toInt()} percent" else "Needs permission"
+                if (enabled) {
+                    progressBarRangeInfo = ProgressBarRangeInfo(v, 0f..1f)
+                    setProgress { nv -> v = nv.coerceIn(0f, 1f); onChange(v); true }
+                }
             }
-        }
+            .then(
+                if (enabled) Modifier.pointerInput(Unit) {
+                    detectVerticalDragGestures { change, dy -> change.consume(); v = (v - dy / h).coerceIn(0f, 1f); onChange(v) }
+                }.pointerInput(Unit) {
+                    detectTapGestures { pos -> v = (1f - pos.y / h).coerceIn(0f, 1f); onChange(v) }
+                } else Modifier.clickable { onLocked?.invoke() }
+            ),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        if (enabled) Box(Modifier.fillMaxWidth().fillMaxHeight(v).background(Color.White.copy(alpha = 0.88f)))
+        Icon(icon, null, tint = if (enabled && v > 0.12f) Color(0xFF2A2E38) else t.text2, modifier = Modifier.padding(bottom = 16.dp).size(24.dp))
+        if (!enabled) Text("Tap to allow", color = t.text2, fontSize = 10.5.sp, modifier = Modifier.align(Alignment.Center))
     }
 }
 
 @Composable
 private fun MediaBtn(icon: ImageVector, label: String, onClick: () -> Unit) {
     Icon(icon, label, tint = LocalGlass.current.text, modifier = Modifier.size(44.dp).clip(CircleShape).clickable(onClickLabel = label, onClick = onClick).padding(8.dp))
-}
-
-@Composable
-private fun SliderLine(icon: ImageVector, label: String, value: Float, enabled: Boolean, onChange: (Float) -> Unit, lockedText: String? = null, onLocked: (() -> Unit)? = null) {
-    val t = LocalGlass.current
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, label, tint = t.text, modifier = Modifier.size(22.dp))
-        Spacer(Modifier.width(8.dp))
-        if (enabled || lockedText == null || onLocked == null) {
-            GlassSlider(value, onChange, Modifier.weight(1f).semantics { contentDescription = label }, enabled = enabled)
-        } else {
-            Text("$label needs permission", color = t.text2, fontSize = 13.sp, modifier = Modifier.weight(1f))
-            Text(lockedText, color = t.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onLocked).padding(10.dp))
-        }
-    }
 }
 
 @Composable

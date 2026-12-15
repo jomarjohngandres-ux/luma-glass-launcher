@@ -43,6 +43,34 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import java.time.format.TextStyle as JTextStyle
 import java.util.Locale
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.StartOffset
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.window.Dialog
+import com.jomar.luma.core.HomeLayout
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
+
+/** One Home slot: an app or a folder. */
+private sealed interface HomeItem {
+    val key: String
+    data class App(val app: AppEntry) : HomeItem { override val key get() = app.key }
+    data class Fold(val id: String, val name: String, val apps: List<AppEntry>) : HomeItem { override val key get() = HomeLayout.folderKey(id) }
+}
+
+private const val ROWS = 6
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -52,165 +80,369 @@ fun HomeScreen(vm: LauncherViewModel, onRequestDefault: () -> Unit) {
     val status by vm.status.collectAsStateWithLifecycle()
     val now by vm.now.collectAsStateWithLifecycle()
     val photo by vm.photo.collectAsStateWithLifecycle()
+    val t = LocalGlass.current
+    val labelColor = if (t.homeTextDark) Color(0xFF14171F) else Color.White
     val byKey = remember(apps) { apps.associateBy { it.key } }
-    val homeApps = remember(s.homeApps, byKey) { s.homeApps.mapNotNull { byKey[it] } }
+    val items: List<HomeItem> = remember(s.homeApps, s.folders, byKey) {
+        s.homeApps.mapNotNull { k ->
+            if (HomeLayout.isFolder(k)) s.folders.firstOrNull { it.id == HomeLayout.folderId(k) }?.let { f ->
+                HomeItem.Fold(f.id, f.name, f.apps.mapNotNull { byKey[it] }).takeIf { it.apps.isNotEmpty() }
+            } else byKey[k]?.let { HomeItem.App(it) }
+        }
+    }
     val dockApps = remember(s.dockApps, byKey) { s.dockApps.mapNotNull { byKey[it] } }
     val widgets = s.widgets.filter { it != HomeWidget.PHOTO || s.hasPhoto }
     val firstRow = widgets.take(2)
     val secondPageWidget = widgets.getOrNull(2)
 
+    // 4x6 grid: widgets take two rows.
     val cols = s.columns
-    val cap0 = if (firstRow.isNotEmpty()) cols * 2 else cols * (if (s.showSearchBar) 4 else 5)
-    val cap1 = if (secondPageWidget != null) cols * 3 else cols * 5
-    val capN = cols * 5
-    val rest0 = (homeApps.size - cap0).coerceAtLeast(0)
-    val pageCount = 1 + if (rest0 == 0 && secondPageWidget == null) 0 else {
+    val cap0 = cols * (ROWS - if (firstRow.isNotEmpty()) 2 else 0)
+    val cap1 = cols * (ROWS - if (secondPageWidget != null) 2 else 0)
+    val capN = cols * ROWS
+    val rest0 = (items.size - cap0).coerceAtLeast(0)
+    val homePages = 1 + if (rest0 == 0 && secondPageWidget == null && !vm.editingHome) 0 else {
         val afterP1 = (rest0 - cap1).coerceAtLeast(0)
         1 + (afterP1 + capN - 1) / capN
     }
-    val pager = rememberPagerState { pageCount }
-    LaunchedEffect(vm.homeResetTick) { if (vm.homeResetTick > 0) pager.animateScrollToPage(0) }
+    fun pageRange(page: Int): IntRange {
+        val start = when (page) { 0 -> 0; 1 -> cap0; else -> cap0 + cap1 + (page - 2) * capN }
+        val count = when (page) { 0 -> cap0; 1 -> cap1; else -> capN }
+        return start until (start + count).coerceAtMost(items.size)
+    }
+    // Pager: [Today] + home pages + [App Library]
+    val total = homePages + 2
+    val pager = rememberPagerState(initialPage = 1) { total }
+    LaunchedEffect(vm.homeResetTick) { if (vm.homeResetTick > 0) pager.animateScrollToPage(1) }
+    val currentHome = (pager.currentPage - 1).coerceIn(0, homePages - 1)
 
     var menuFor by remember { mutableStateOf<AppEntry?>(null) }
+    var folderMenu by remember { mutableStateOf<HomeItem.Fold?>(null) }
+    var addSheet by remember { mutableStateOf(false) }
     val density = LocalDensity.current
     val threshold = with(density) { 70.dp.toPx() }
 
+    // ---- drag & drop state (edit mode) ----
+    val bounds = remember { HashMap<String, Rect>() }
+    var dockBounds by remember { mutableStateOf(Rect.Zero) }
+    var dragKey by remember { mutableStateOf<String?>(null) }
+    var dragPos by remember { mutableStateOf(Offset.Zero) }
+    var screenW by remember { mutableStateOf(0f) }
+    val edge = with(density) { 28.dp.toPx() }
+
+    fun drop() {
+        val k = dragKey ?: return
+        dragKey = null
+        val p = dragPos
+        if (dockBounds.contains(p) && !HomeLayout.isFolder(k)) { if (k !in s.dockApps) vm.toggleDock(k); return }
+        val target = bounds.entries.firstOrNull { (key, r) -> key != k && r.contains(p) && key in s.homeApps }
+        if (target != null) {
+            val r = target.value
+            val nearCenter = (p - r.center).getDistance() < r.width * 0.28f
+            if (nearCenter && !HomeLayout.isFolder(k)) vm.dropOnto(k, target.key)
+            else vm.moveHomeItem(k, s.homeApps.indexOf(target.key))
+        } else {
+            // Empty space: end of the page it was dropped on.
+            val range = pageRange(currentHome)
+            val idx = if (range.isEmpty()) range.first.coerceAtMost(s.homeApps.size) else range.last
+            vm.moveHomeItem(k, idx.coerceAtMost(s.homeApps.lastIndex))
+        }
+    }
+
+    // Hold an icon at the screen edge to carry it to the next page.
+    LaunchedEffect(dragKey) {
+        while (dragKey != null) {
+            delay(120)
+            val x = dragPos.x
+            if (x < edge && pager.currentPage > 1) { pager.animateScrollToPage(pager.currentPage - 1); delay(650) }
+            else if (screenW > 0 && x > screenW - edge && pager.currentPage < homePages) { pager.animateScrollToPage(pager.currentPage + 1); delay(650) }
+        }
+    }
+
     Box(
         Modifier.fillMaxSize()
+            .onGloballyPositioned { screenW = it.size.width.toFloat() }
             .pointerInput(Unit) {
-                var total = 0f
+                var total0 = 0f
+                var start = Offset.Zero
                 detectVerticalDragGestures(
-                    onDragStart = { total = 0f },
+                    onDragStart = { total0 = 0f; start = it },
                     onDragEnd = {
                         when {
-                            total > threshold -> vm.screen = Screen.Control
-                            total < -threshold -> vm.screen = Screen.Drawer()
+                            total0 > threshold && start.x > size.width * 0.55f && start.y < size.height * 0.2f -> vm.screen = Screen.Control
+                            total0 > threshold -> vm.screen = Screen.Spotlight
+                            total0 < -threshold -> vm.screen = Screen.Drawer()
                         }
                     },
-                    onVerticalDrag = { change, dy -> total += dy; change.consume() },
+                    onVerticalDrag = { change, dy -> total0 += dy; change.consume() },
                 )
             }
             .pointerInput(Unit) { detectTapGestures(onLongPress = { vm.editingHome = true }, onTap = { if (vm.editingHome) vm.editingHome = false }) },
     ) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             if (vm.editingHome) {
-                EditBar(
-                    onCustomize = { vm.editingHome = false; vm.screen = Screen.Customize(0) },
-                    onWidgets = { vm.editingHome = false; vm.screen = Screen.WidgetSettings },
-                    onAdd = { vm.screen = Screen.Drawer() },
-                    onDone = { vm.editingHome = false },
-                )
+                EditBar(onAdd = { addSheet = true }, onDone = { vm.editingHome = false })
             } else if (!status.isDefaultHome && !s.onboardingDismissed && s.onboardingDone) {
                 DefaultHomeBanner(onSet = onRequestDefault, onDismiss = { vm.update { it.copy(onboardingDismissed = true) } })
             }
-            HorizontalPager(state = pager, modifier = Modifier.weight(1f), beyondViewportPageCount = 0) { page ->
-                Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-                    val pageApps: List<AppEntry>
-                    when (page) {
-                        0 -> {
-                            Spacer(Modifier.height(10.dp))
-                            if (firstRow.isNotEmpty()) {
-                                Row(Modifier.fillMaxWidth().height(172.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                    firstRow.forEachIndexed { i, w ->
-                                        val weight = if (firstRow.size == 1) 1f else if (w == HomeWidget.CALENDAR) 1.45f else 1f
+            HorizontalPager(
+                state = pager, modifier = Modifier.weight(1f),
+                beyondViewportPageCount = if (dragKey != null) 1 else 0,
+                key = { it },
+            ) { page ->
+                when (page) {
+                    0 -> TodayView(vm)
+                    total - 1 -> LibraryPage(vm)
+                    else -> {
+                        val hp = page - 1
+                        Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 6.dp)) {
+                            val widgetHere = if (hp == 0) firstRow else if (hp == 1) listOfNotNull(secondPageWidget) else emptyList()
+                            val gridRows = ROWS - if (widgetHere.isNotEmpty()) 2 else 0
+                            if (widgetHere.isNotEmpty()) {
+                                Row(Modifier.fillMaxWidth().weight(2f).padding(horizontal = 4.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                    widgetHere.forEach { w ->
+                                        val weight = if (widgetHere.size == 1) 1f else if (w == HomeWidget.CALENDAR) 1.45f else 1f
                                         WidgetSlot(w, Modifier.weight(weight).fillMaxHeight(), vm, now, status.batteryPercent, status.charging, photo)
                                     }
                                 }
-                                Spacer(Modifier.height(16.dp))
                             }
-                            if (s.showSearchBar) {
-                                HomeSearchBar { vm.screen = Screen.Drawer(focusSearch = true) }
-                                Spacer(Modifier.height(14.dp))
+                            val pageItems = pageRange(hp).map { items[it] }
+                            if (hp == 0 && items.isEmpty() && apps.isNotEmpty() && s.layoutInitialized) {
+                                EmptyState(Icons.Filled.Apps, "Your Home is empty", "Swipe left for the App Library, or long-press any app there.",
+                                    actionText = "Open App Library", onAction = { vm.screen = Screen.Drawer() })
                             }
-                            pageApps = homeApps.take(cap0)
-                        }
-                        else -> {
-                            Spacer(Modifier.height(10.dp))
-                            if (page == 1 && secondPageWidget != null) {
-                                WidgetSlot(secondPageWidget, Modifier.fillMaxWidth().height(172.dp), vm, now, status.batteryPercent, status.charging, photo)
-                                Spacer(Modifier.height(16.dp))
+                            Column(Modifier.fillMaxWidth().weight(gridRows.toFloat())) {
+                                for (r in 0 until gridRows) {
+                                    Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                                        for (c in 0 until cols) {
+                                            val item = pageItems.getOrNull(r * cols + c)
+                                            Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                                                if (item != null) key(item.key) {
+                                                    HomeCell(
+                                                        item, vm.editingHome, dragKey == item.key, labelColor, t.reduceMotion,
+                                                        onBounds = { bounds[item.key] = it },
+                                                        onGone = { bounds.remove(item.key) },
+                                                        onOpen = {
+                                                            when (item) {
+                                                                is HomeItem.App -> if (vm.editingHome) menuFor = item.app else vm.launch(item.app)
+                                                                is HomeItem.Fold -> vm.openFolderId = item.id
+                                                            }
+                                                        },
+                                                        onMenu = { when (item) { is HomeItem.App -> menuFor = item.app; is HomeItem.Fold -> folderMenu = item } },
+                                                        onRemove = { when (item) { is HomeItem.App -> menuFor = item.app; is HomeItem.Fold -> folderMenu = item } },
+                                                        onDragStart = { off -> dragKey = item.key; dragPos = (bounds[item.key]?.topLeft ?: Offset.Zero) + off },
+                                                        onDrag = { d -> dragPos += d },
+                                                        onDragEnd = { drop() },
+                                                        onDragCancel = { dragKey = null },
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
-                            val start = cap0 + if (page == 1) 0 else cap1 + (page - 2) * capN
-                            val count = if (page == 1) cap1 else capN
-                            pageApps = homeApps.drop(start).take(count)
                         }
                     }
-                    if (page == 0 && homeApps.isEmpty() && apps.isNotEmpty() && s.layoutInitialized) {
-                        EmptyState(Icons.Filled.Apps, "Your Home is empty", "Add apps from the App Library, or long-press any app there.",
-                            actionText = "Open App Library", onAction = { vm.screen = Screen.Drawer() })
-                    }
-                    AppGrid(pageApps, cols, editing = vm.editingHome,
-                        onOpen = { if (vm.editingHome) menuFor = it else vm.launch(it) },
-                        onMenu = { menuFor = it },
-                        onRemove = { vm.removeFromHome(it.key) })
                 }
             }
-            if (pageCount > 1) PageDots(pageCount, pager.currentPage)
-            Spacer(Modifier.height(8.dp))
-            Dock(dockApps, onOpen = { vm.launch(it) }, onMenu = { menuFor = it })
+            PageDots(total, pager.currentPage, labelColor)
+            if (s.showSearchBar && pager.currentPage in 1..homePages) {
+                SearchPill(labelColor) { vm.screen = Screen.Spotlight }
+            }
+            Spacer(Modifier.height(6.dp))
+            Box(Modifier.onGloballyPositioned { dockBounds = it.boundsInRoot() }) {
+                Dock(dockApps, onOpen = { vm.launch(it) }, onMenu = { menuFor = it }, highlight = dragKey != null && dockBounds.contains(dragPos))
+            }
             Spacer(Modifier.height(10.dp))
+        }
+
+        // The icon under your finger while dragging.
+        dragKey?.let { k ->
+            val sizePx = with(density) { t.iconSize.toPx() }
+            Box(Modifier.offset { IntOffset((dragPos.x - sizePx / 2).roundToInt(), (dragPos.y - sizePx / 2).roundToInt()) }
+                .graphicsLayer { scaleX = 1.12f; scaleY = 1.12f; alpha = 0.95f }) {
+                when (val di = items.firstOrNull { i -> i.key == k }) {
+                    is HomeItem.App -> AppIcon(di.app, t.iconSize)
+                    is HomeItem.Fold -> Box(Modifier.size(t.iconSize).glass(iconShape(t.iconSize), strong = true))
+                    null -> Unit
+                }
+            }
         }
     }
 
     menuFor?.let { app ->
         AppMenuDialog(app, appMenuItems(app, app.key in s.homeApps, app.key in s.dockApps, app.key in s.hiddenApps, vm)) { menuFor = null }
     }
+    folderMenu?.let { f ->
+        GlassDialog("Folder \"${f.name}\"", onDismiss = { folderMenu = null }, confirmText = "Remove folder", onConfirm = {
+            folderMenu = null; vm.removeFromHome(f.key)
+        }) { Text("Removing the folder puts its ${f.apps.size} apps back on your Home. Nothing is uninstalled.", color = t.text2, fontSize = 14.sp) }
+    }
+    vm.openFolderId?.let { id ->
+        val f = items.firstOrNull { it is HomeItem.Fold && it.id == id } as? HomeItem.Fold
+        if (f == null) vm.openFolderId = null else FolderSheet(vm, f.id, f.name, f.apps, onClose = { vm.openFolderId = null })
+    }
+    if (addSheet) AddSheet(vm, onClose = { addSheet = false })
 }
 
 @Composable
-private fun AppGrid(apps: List<AppEntry>, cols: Int, editing: Boolean, onOpen: (AppEntry) -> Unit, onMenu: (AppEntry) -> Unit, onRemove: (AppEntry) -> Unit) {
-    Column(Modifier.fillMaxWidth()) {
-        apps.chunked(cols).forEach { row ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                row.forEach { app ->
-                    key(app.key) {
-                        Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
-                            AppIconTile(app, onClick = { onOpen(app) }, onLongClick = { onMenu(app) }, modifier = Modifier.fillMaxWidth())
-                            if (editing) RemoveBadge(app.label) { onRemove(app) }
-                        }
-                    }
-                }
-                repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
-            }
-        }
+private fun HomeCell(
+    item: HomeItem,
+    editing: Boolean,
+    dragging: Boolean,
+    labelColor: Color,
+    reduceMotion: Boolean,
+    onBounds: (Rect) -> Unit,
+    onGone: () -> Unit,
+    onOpen: () -> Unit,
+    onMenu: () -> Unit,
+    onRemove: () -> Unit,
+    onDragStart: (Offset) -> Unit,
+    onDrag: (Offset) -> Unit,
+    onDragEnd: () -> Unit,
+    onDragCancel: () -> Unit,
+) {
+    DisposableEffect(Unit) { onDispose { onGone() } }
+    // Jiggle only while editing; never in Reduce Motion / Battery Saver.
+    val wobble = if (editing && !reduceMotion) {
+        val tr = rememberInfiniteTransition(label = "jiggle")
+        val phase = (item.key.hashCode() and 0xFF) % 140
+        tr.animateFloat(-1.6f, 1.6f, infiniteRepeatable(tween(150), RepeatMode.Reverse, StartOffset(phase)), label = "w").value
+    } else 0f
+    val badge: @Composable BoxScope.() -> Unit = {
+        if (editing) RemoveBadge(if (item is HomeItem.App) item.app.label else "folder", onRemove)
+    }
+    val mod = Modifier
+        .onGloballyPositioned { onBounds(it.boundsInRoot()) }
+        .graphicsLayer { rotationZ = wobble; alpha = if (dragging) 0.25f else 1f }
+        .then(if (editing) Modifier.pointerInput(item.key) {
+            detectDragGestures(
+                onDragStart = onDragStart,
+                onDrag = { change, d -> change.consume(); onDrag(d) },
+                onDragEnd = onDragEnd,
+                onDragCancel = onDragCancel,
+            )
+        } else Modifier)
+    when (item) {
+        is HomeItem.App -> AppIconTile(item.app, onClick = onOpen, onLongClick = onMenu, modifier = mod, labelColor = labelColor, badge = badge)
+        is HomeItem.Fold -> FolderTile(item.name, item.apps, onClick = onOpen, onLongClick = onMenu, modifier = mod, labelColor = labelColor, badge = badge)
     }
 }
 
 @Composable
-private fun RemoveBadge(label: String, onClick: () -> Unit) {
+private fun BoxScope.RemoveBadge(label: String, onClick: () -> Unit) {
     Box(
-        Modifier.padding(end = 46.dp).size(26.dp).clip(CircleShape).glass(CircleShape, strong = true)
-            .clickable(onClickLabel = "Remove $label from Home", onClick = onClick),
+        Modifier.align(Alignment.TopStart).offset((-8).dp, (-8).dp).size(24.dp).clip(CircleShape)
+            .background(Color(0xFF2A2E38).copy(alpha = 0.92f))
+            .clickable(onClickLabel = "Options for $label", onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Icon(Icons.Filled.Remove, "Remove $label from Home", tint = Color.White, modifier = Modifier.size(16.dp)) }
+    ) { Icon(Icons.Filled.Remove, "Remove or hide $label", tint = Color.White, modifier = Modifier.size(15.dp)) }
 }
 
 @Composable
-private fun EditBar(onCustomize: () -> Unit, onWidgets: () -> Unit, onAdd: () -> Unit, onDone: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        GlassButton("Add", Icons.Filled.Add, onClick = onAdd)
-        GlassButton("Widgets", Icons.Filled.Widgets, onClick = onWidgets)
-        GlassButton("Style", Icons.Filled.Palette, onClick = onCustomize)
+private fun EditBar(onAdd: () -> Unit, onDone: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        CircleGlassButton(Icons.Filled.Add, "Add widget or change look", 40.dp, onClick = onAdd)
+        Spacer(Modifier.weight(1f))
+        Text("Drag to move · drop on an app for a folder", color = Color.White.copy(alpha = 0.8f), fontSize = 11.5.sp)
         Spacer(Modifier.weight(1f))
         GlassButton("Done", accent = true, onClick = onDone)
     }
 }
 
+/** Folder opened from Home: rename it, launch apps, long-press to take one out. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun PageDots(count: Int, current: Int) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.Center) {
-        repeat(count) { i ->
-            Box(Modifier.padding(horizontal = 3.dp).height(6.dp).width(if (i == current) 16.dp else 6.dp).clip(CircleShape)
-                .background(Color.White.copy(alpha = if (i == current) 0.92f else 0.38f)))
+private fun FolderSheet(vm: LauncherViewModel, id: String, name: String, apps: List<AppEntry>, onClose: () -> Unit) {
+    val t = LocalGlass.current
+    var title by remember(id) { mutableStateOf(name) }
+    var menu by remember { mutableStateOf<AppEntry?>(null) }
+    Dialog(onDismissRequest = { if (title != name) vm.renameFolder(id, title); onClose() }) {
+        Column(Modifier.widthIn(max = 340.dp).fillMaxWidth().glass(RoundedCornerShape(32.dp), strong = true).padding(20.dp)) {
+            BasicTextField(
+                title, { title = it.take(24) }, singleLine = true,
+                textStyle = TextStyle(color = t.text, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center),
+                cursorBrush = SolidColor(t.accent), modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
+            )
+            apps.chunked(3).forEach { row ->
+                Row(Modifier.fillMaxWidth()) {
+                    row.forEach { a ->
+                        AppIconTile(a, onClick = { vm.launch(a); onClose() }, onLongClick = { menu = a }, modifier = Modifier.weight(1f), labelColor = t.text)
+                    }
+                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+            Text("Tap the name to rename. Long-press an app to take it out.", color = t.text2, fontSize = 12.sp,
+                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
+        }
+    }
+    menu?.let { a ->
+        AppMenuDialog(a, listOf(
+            MenuItem(Icons.Filled.Logout, "Move out of folder") { vm.removeFromFolder(id, a.key) },
+            MenuItem(Icons.Filled.Info, "App info") { vm.system.openAppInfo(a.packageName) },
+            MenuItem(Icons.Filled.Delete, "Uninstall", danger = true) { vm.system.uninstall(a.packageName) },
+        )) { menu = null }
+    }
+}
+
+/** "+" in edit mode: widgets on/off with previews, plus wallpaper and icon style. */
+@Composable
+private fun AddSheet(vm: LauncherViewModel, onClose: () -> Unit) {
+    val t = LocalGlass.current
+    val s by vm.settings.collectAsStateWithLifecycle()
+    GlassDialog("Add to Home", onDismiss = onClose, dismissText = "Done") {
+        HomeWidget.entries.forEach { w ->
+            val on = w in s.widgets
+            SettingRow(
+                when (w) { HomeWidget.CALENDAR -> Icons.Filled.CalendarMonth; HomeWidget.BATTERY -> Icons.Filled.BatteryFull; HomeWidget.PHOTO -> Icons.Filled.Photo },
+                title = w.label + " widget", subtitle = if (w == HomeWidget.PHOTO && !s.hasPhoto) "Pick a photo in Widgets settings first" else null,
+                chevron = false,
+                onClick = { if (w == HomeWidget.PHOTO && !s.hasPhoto) { onClose(); vm.screen = Screen.WidgetSettings } else vm.update { if (on) it.copy(widgets = it.widgets - w) else it.copy(widgets = it.widgets + w) } },
+            ) { GlassSwitch(on) { v -> if (w == HomeWidget.PHOTO && !s.hasPhoto) { onClose(); vm.screen = Screen.WidgetSettings } else vm.update { if (v) it.copy(widgets = it.widgets + w) else it.copy(widgets = it.widgets - w) } } }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            GlassButton("Wallpaper", Icons.Filled.Wallpaper, Modifier.weight(1f)) { onClose(); vm.editingHome = false; vm.screen = Screen.Customize(0) }
+            GlassButton("Icons", Icons.Filled.GridView, Modifier.weight(1f)) { onClose(); vm.editingHome = false; vm.screen = Screen.HomeSettings }
         }
     }
 }
 
 @Composable
-private fun Dock(apps: List<AppEntry>, onOpen: (AppEntry) -> Unit, onMenu: (AppEntry) -> Unit) {
-    if (apps.isEmpty()) return
+private fun SearchPill(labelColor: Color, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Row(
+            Modifier.height(34.dp).pressable(interaction, onClick).glass(RoundedCornerShape(17.dp)).padding(horizontal = 14.dp)
+                .semantics { contentDescription = "Search" },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Filled.Search, null, tint = labelColor, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Search", color = labelColor.copy(alpha = 0.9f), fontSize = 13.sp)
+        }
+    }
+}
+
+@Composable
+private fun PageDots(count: Int, current: Int, color: Color) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp).semantics { contentDescription = "Page ${current + 1} of $count" }, horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+        repeat(count) { i ->
+            val edgeIcon = when (i) { 0 -> Icons.Filled.WbSunny; count - 1 -> Icons.Filled.Apps; else -> null }
+            if (edgeIcon != null) Icon(edgeIcon, null, tint = color.copy(alpha = if (i == current) 0.95f else 0.45f), modifier = Modifier.padding(horizontal = 3.dp).size(9.dp))
+            else Box(Modifier.padding(horizontal = 3.dp).height(6.dp).width(if (i == current) 16.dp else 6.dp).clip(CircleShape)
+                .background(color.copy(alpha = if (i == current) 0.92f else 0.38f)))
+        }
+    }
+}
+
+@Composable
+private fun Dock(apps: List<AppEntry>, onOpen: (AppEntry) -> Unit, onMenu: (AppEntry) -> Unit, highlight: Boolean = false) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 14.dp).height(92.dp).glass(RoundedCornerShape(34.dp)).padding(horizontal = 8.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 14.dp).height(92.dp)
+            .glass(RoundedCornerShape(34.dp), strong = true, tint = if (highlight) LocalGlass.current.accent.copy(alpha = 0.35f) else null)
+            .padding(horizontal = 8.dp)
+            .semantics { contentDescription = "Dock" },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         apps.forEach { app ->

@@ -52,7 +52,8 @@ import java.time.LocalDateTime
 
 sealed interface Screen {
     data object Home : Screen
-    data class Drawer(val focusSearch: Boolean = false, val query: String = "") : Screen
+    data class Drawer(val focusSearch: Boolean = false, val query: String = "", val category: com.jomar.luma.data.AppCategory? = null, val hidden: Boolean = false) : Screen
+    data object Spotlight : Screen
     data object Control : Screen
     data object Settings : Screen
     data class Customize(val tab: Int = 0) : Screen
@@ -68,7 +69,7 @@ sealed interface Screen {
 
 fun Screen.parent(): Screen = when (this) {
     Screen.Home -> Screen.Home
-    is Screen.Drawer, Screen.Control, Screen.Settings, Screen.Assistant -> Screen.Home
+    is Screen.Drawer, Screen.Control, Screen.Settings, Screen.Assistant, Screen.Spotlight -> Screen.Home
     else -> Screen.Settings
 }
 
@@ -85,6 +86,19 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private val themeRepo = ThemeRepository(app)
     val system = SystemControls(app)
     val torch = TorchController(app)
+    val device = com.jomar.luma.system.DeviceData(app)
+    val media = com.jomar.luma.system.MediaSessions(app)
+
+    // Today view + Control Center data. null = permission not granted yet.
+    var events by mutableStateOf<List<com.jomar.luma.system.CalendarEvent>?>(null)
+        private set
+    var screenTime by mutableStateOf<com.jomar.luma.system.UsageSummary?>(null)
+        private set
+    var btDevices by mutableStateOf<List<com.jomar.luma.system.BtDevice>?>(null)
+        private set
+    var nowPlaying by mutableStateOf<com.jomar.luma.system.NowPlaying?>(null)
+        private set
+    var openFolderId by mutableStateOf<String?>(null)
     private val parser = CommandParser()
 
     var ready by mutableStateOf(false)
@@ -193,7 +207,17 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         appsJob?.cancel()
         appsJob = viewModelScope.launch {
             delay(50)
-            _apps.value = appRepo.loadApps()
+            val list = appRepo.loadApps()
+            _apps.value = list
+            // Keep the saved layout in step with what's installed (uninstalled apps, emptied folders).
+            val cur = settingsRepo.settings.first()
+            if (cur.layoutInitialized && list.isNotEmpty()) {
+                val keys = list.map { it.key }.toSet()
+                val r = com.jomar.luma.core.HomeLayout.prune(cur.homeApps, cur.folders, keys)
+                if (r.home != cur.homeApps || r.folders != cur.folders) {
+                    settingsRepo.update { it.copy(homeApps = r.home, folders = r.folders, dockApps = it.dockApps.filter { k -> k in keys }) }
+                }
+            }
         }
     }
 
@@ -204,6 +228,49 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     fun onResume() {
         _now.value = LocalDateTime.now()
         refreshStatus()
+        refreshToday()
+        refreshNowPlaying()
+    }
+
+    fun refreshToday() = viewModelScope.launch {
+        events = device.upcomingEvents()
+        val labels = _apps.value.associate { it.packageName to it.label }
+        screenTime = device.screenTimeToday { labels[it] }
+        btDevices = device.connectedDevices()
+    }
+
+    fun refreshNowPlaying() { nowPlaying = media.read() }
+
+    fun playPause() { if (!media.playPause()) system.mediaKey(android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE); refreshSoon() }
+    fun nextTrack() { if (!media.next()) system.mediaKey(android.view.KeyEvent.KEYCODE_MEDIA_NEXT); refreshSoon() }
+    fun previousTrack() { if (!media.previous()) system.mediaKey(android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS); refreshSoon() }
+    private fun refreshSoon() = viewModelScope.launch { delay(350); refreshNowPlaying() }
+
+    fun toggleRotation() {
+        if (!system.setAutoRotate(!system.autoRotate())) brightnessExplain = true
+        refreshStatus()
+    }
+
+    // ----- folders & drag reorder -----
+    fun moveHomeItem(key: String, toIndex: Int) = update {
+        val from = it.homeApps.indexOf(key)
+        it.copy(homeApps = com.jomar.luma.core.HomeLayout.move(it.homeApps, from, toIndex))
+    }
+
+    fun dropOnto(dragged: String, target: String) = update {
+        val byKey = _apps.value.associateBy { a -> a.key }
+        val cat = byKey[target]?.category?.title ?: "Folder"
+        val r = com.jomar.luma.core.HomeLayout.dropOnto(it.homeApps, it.folders, dragged, target, System.currentTimeMillis().toString(36), cat)
+        it.copy(homeApps = r.home, folders = r.folders)
+    }
+
+    fun removeFromFolder(folderId: String, app: String) = update {
+        val r = com.jomar.luma.core.HomeLayout.removeFromFolder(it.homeApps, it.folders, folderId, app)
+        it.copy(homeApps = r.home, folders = r.folders)
+    }
+
+    fun renameFolder(folderId: String, name: String) = update {
+        it.copy(folders = it.folders.map { f -> if (f.id == folderId) f.copy(name = com.jomar.luma.core.HomeLayout.cleanName(name)) else f })
     }
 
     fun onHomePressed() {
@@ -243,6 +310,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     fun launch(app: AppEntry) {
         if (!appRepo.launch(app)) toast("${app.label} can't be opened")
+        else update { it.copy(recentApps = com.jomar.luma.core.HomeLayout.pushRecent(it.recentApps, app.key)) }
     }
 
     fun toggleTorch() {
@@ -251,7 +319,16 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     // ----- layout edits -----
     fun addToHome(key: String) = update { if (key in it.homeApps) it else it.copy(homeApps = it.homeApps + key) }
-    fun removeFromHome(key: String) = update { it.copy(homeApps = it.homeApps - key) }
+    fun removeFromHome(key: String) = update {
+        if (com.jomar.luma.core.HomeLayout.isFolder(key)) {
+            // Removing a folder puts its apps back on Home instead of losing them.
+            val id = com.jomar.luma.core.HomeLayout.folderId(key)
+            val apps = it.folders.firstOrNull { f -> f.id == id }?.apps ?: emptyList()
+            val i = it.homeApps.indexOf(key)
+            val l = it.homeApps.toMutableList().apply { removeAt(i); addAll(i, apps) }
+            it.copy(homeApps = l.distinct(), folders = it.folders.filter { f -> f.id != id })
+        } else it.copy(homeApps = it.homeApps - key)
+    }
     fun moveOnHome(key: String, delta: Int) = update {
         val l = it.homeApps.toMutableList()
         val i = l.indexOf(key)

@@ -61,6 +61,11 @@ class SettingsRepository(context: Context) {
         val onboardingDone = booleanPreferencesKey("onboarding_done")
         val matchAccent = booleanPreferencesKey("match_wallpaper_accent")
         val lockColor = stringPreferencesKey("lock_clock_color")
+        val folders = stringPreferencesKey("folders")
+        val recent = stringPreferencesKey("recent_apps")
+        val iconShape = stringPreferencesKey("icon_shape")
+        val iconStyle = stringPreferencesKey("icon_style")
+        val hints = booleanPreferencesKey("gesture_hints")
     }
 
     val settings: Flow<LauncherSettings> = store.data
@@ -112,6 +117,11 @@ class SettingsRepository(context: Context) {
             onboardingDone = p[K.onboardingDone] ?: d.onboardingDone,
             matchWallpaperAccent = p[K.matchAccent] ?: d.matchWallpaperAccent,
             lockClockColor = enumOf(p[K.lockColor], d.lockClockColor),
+            folders = com.jomar.luma.core.HomeLayout.decode(p[K.folders]),
+            recentApps = list(p[K.recent]),
+            iconShape = enumOf(p[K.iconShape], d.iconShape),
+            iconStyle = enumOf(p[K.iconStyle], d.iconStyle),
+            gestureHintsSeen = p[K.hints] ?: d.gestureHintsSeen,
         )
     }
 
@@ -149,6 +159,11 @@ class SettingsRepository(context: Context) {
         p[K.onboardingDone] = s.onboardingDone
         p[K.matchAccent] = s.matchWallpaperAccent
         p[K.lockColor] = s.lockClockColor.name
+        p[K.folders] = com.jomar.luma.core.HomeLayout.encode(s.folders)
+        p[K.recent] = s.recentApps.joinToString("|")
+        p[K.iconShape] = s.iconShape.name
+        p[K.iconStyle] = s.iconStyle.name
+        p[K.hints] = s.gestureHintsSeen
     }
 
 }

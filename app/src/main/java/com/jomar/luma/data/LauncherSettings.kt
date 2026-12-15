@@ -9,6 +9,10 @@ import com.jomar.luma.core.WallpaperPreset
 
 enum class LockClockColor(val label: String) { WHITE("White"), ACCENT("Accent"), SOFT("Soft") }
 
+enum class IconShape(val label: String) { SQUIRCLE("Squircle"), ROUNDED("Rounded"), ROUND("Circle") }
+
+enum class IconStyle(val label: String) { DEFAULT("Default"), DARK("Dark"), TINTED("Tinted") }
+
 enum class HomeWidget(val label: String) { CALENDAR("Calendar"), BATTERY("Battery"), PHOTO("Photo") }
 
 data class LauncherSettings(
@@ -45,4 +49,9 @@ data class LauncherSettings(
     val onboardingDone: Boolean = false,
     val matchWallpaperAccent: Boolean = false,
     val lockClockColor: LockClockColor = LockClockColor.WHITE,
+    val folders: List<com.jomar.luma.core.Folder> = emptyList(),
+    val recentApps: List<String> = emptyList(),
+    val iconShape: IconShape = IconShape.SQUIRCLE,
+    val iconStyle: IconStyle = IconStyle.DEFAULT,
+    val gestureHintsSeen: Boolean = false,
 )

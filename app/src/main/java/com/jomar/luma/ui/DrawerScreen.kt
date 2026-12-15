@@ -41,8 +41,8 @@ fun DrawerScreen(vm: LauncherViewModel, start: Screen.Drawer) {
     val s by vm.settings.collectAsStateWithLifecycle()
     val apps by vm.apps.collectAsStateWithLifecycle()
     var query by remember { mutableStateOf(start.query) }
-    var tab by remember { mutableStateOf<AppCategory?>(null) }
-    var showHidden by remember { mutableStateOf(false) }
+    var tab by remember { mutableStateOf(start.category) }
+    var showHidden by remember { mutableStateOf(start.hidden) }
     var menuFor by remember { mutableStateOf<AppEntry?>(null) }
     val focus = remember { FocusRequester() }
     val grid = rememberLazyGridState()

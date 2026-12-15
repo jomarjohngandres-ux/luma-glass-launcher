@@ -250,29 +250,39 @@ fun HomeSettingsScreen(vm: LauncherViewModel) {
     Column(Modifier.fillMaxSize()) {
         GlassTopBar("Home Screen", onBack = { vm.screen = Screen.Settings })
         ScrollPage {
-            SectionTitle("Layout")
-            GlassSegmented(listOf(3, 4, 5, 6), s.columns, { "$it" }, { v -> vm.update { it.copy(columns = v) } }, Modifier.padding(horizontal = 16.dp))
-            SectionTitle("Icons")
+            SectionTitle("Grid (columns × 6 rows)")
+            GlassSegmented(listOf(3, 4, 5), s.columns.coerceIn(3, 5), { "$it × 6" }, { v -> vm.update { it.copy(columns = v) } }, Modifier.padding(horizontal = 16.dp))
+            SectionTitle("Icon size")
             GlassSegmented(IconSize.entries, s.iconSize, { it.label }, { v -> vm.update { it.copy(iconSize = v) } }, Modifier.padding(horizontal = 16.dp))
+            SectionTitle("Icon shape")
+            GlassSegmented(com.jomar.luma.data.IconShape.entries, s.iconShape, { it.label }, { v -> vm.update { it.copy(iconShape = v) } }, Modifier.padding(horizontal = 16.dp))
+            SectionTitle("Icon style")
+            GlassSegmented(com.jomar.luma.data.IconStyle.entries, s.iconStyle, { it.label }, { v -> vm.update { it.copy(iconStyle = v) } }, Modifier.padding(horizontal = 16.dp))
+            Text("Tinted uses your accent color. Turn on Match wallpaper in Customize to tint icons from your wallpaper.", color = LocalGlass.current.text2, fontSize = 12.sp,
+                modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp))
             Spacer(Modifier.height(14.dp))
             GlassGroup {
                 SwitchRow(Icons.Filled.TextFields, Gray, "Show app names", checked = s.showLabels) { v -> vm.update { it.copy(showLabels = v) } }
                 RowDivider()
-                SwitchRow(Icons.Filled.Search, Blue, "Search bar on Home", checked = s.showSearchBar) { v -> vm.update { it.copy(showSearchBar = v) } }
+                SwitchRow(Icons.Filled.Search, Blue, "Search pill above the dock", checked = s.showSearchBar) { v -> vm.update { it.copy(showSearchBar = v) } }
             }
             SectionTitle("Gestures")
             GlassGroup {
-                SettingRow(Icons.Filled.ArrowUpward, Indigo, "Swipe up", value = "App drawer", chevron = false)
+                SettingRow(Icons.Filled.ArrowDownward, Indigo, "Swipe down", value = "Search", chevron = false)
                 RowDivider()
-                SettingRow(Icons.Filled.ArrowDownward, Indigo, "Swipe down", value = "Control panel", chevron = false)
+                SettingRow(Icons.Filled.SouthWest, Indigo, "Swipe down from top-right", value = "Control Center", chevron = false)
                 RowDivider()
-                SettingRow(Icons.Filled.TouchApp, Indigo, "Long-press empty space", value = "Customize", chevron = false)
+                SettingRow(Icons.Filled.ArrowUpward, Indigo, "Swipe up", value = "All apps A–Z", chevron = false)
                 RowDivider()
-                SettingRow(Icons.Filled.Apps, Indigo, "Long-press an app", value = "Move, dock, hide", chevron = false)
+                SettingRow(Icons.Filled.East, Indigo, "Swipe right on first page", value = "Today", chevron = false)
+                RowDivider()
+                SettingRow(Icons.Filled.West, Indigo, "Swipe left on last page", value = "App Library", chevron = false)
+                RowDivider()
+                SettingRow(Icons.Filled.TouchApp, Indigo, "Long-press empty space", value = "Edit Home", chevron = false)
             }
             SectionTitle("Hidden apps")
             GlassGroup {
-                SettingRow(Icons.Filled.VisibilityOff, Gray, "Hidden apps", value = "${s.hiddenApps.size}", onClick = { vm.screen = Screen.Drawer() })
+                SettingRow(Icons.Filled.VisibilityOff, Gray, "Hidden apps", value = "${s.hiddenApps.size}", onClick = { vm.screen = Screen.Drawer(hidden = true) })
             }
         }
     }

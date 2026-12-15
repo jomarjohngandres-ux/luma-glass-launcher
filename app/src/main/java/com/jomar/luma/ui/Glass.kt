@@ -92,6 +92,9 @@ data class GlassTokens(
     val separator: Color = Color.White.copy(alpha = 0.09f),
     val borderAlpha: Float = 0.16f,
     val highlightAlpha: Float = 0.20f,
+    val iconShape: com.jomar.luma.data.IconShape = com.jomar.luma.data.IconShape.SQUIRCLE,
+    val iconStyle: com.jomar.luma.data.IconStyle = com.jomar.luma.data.IconStyle.DEFAULT,
+    val homeTextDark: Boolean = false,
 )
 
 val LocalGlass = staticCompositionLocalOf { GlassTokens() }
@@ -123,6 +126,10 @@ fun LumaTheme(settings: LauncherSettings, powerSave: Boolean, wallpaper: Wallpap
         reduceMotion = settings.reduceMotion || lite,
         wallpaperLuma = luma,
         separator = if (dark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.08f),
+        iconShape = settings.iconShape,
+        iconStyle = settings.iconStyle,
+        // Adaptive contrast: dark labels on very bright wallpapers.
+        homeTextDark = luma > 0.68f && maxOf(settings.wallpaperDim, legible.homeScrim) < 0.3f,
     )
     val scheme = if (dark) darkColorScheme(primary = accent, background = Color(0xFF080A10), surface = Color(0xFF171B25))
     else lightColorScheme(primary = accent)
