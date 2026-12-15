@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "midnight-blue-glass",
+  "name": "Midnight Blue Glass",
+  "author": "Luma Glass Sample",
+  "license": "CC0-1.0",
+  "description": "A sample cool-blue dark glass palette.",
+  "palette": {
+    "background": "#080A10",
+    "surface": "#171B25",
+    "accent": "#79A9FF",
+    "text": "#F5F7FC",
+    "secondaryText": "#A8B0C0"
+  },
+  "glass": {
+    "opacity": 0.68,
+    "blurRadiusDp": 22,
+    "cornerRadiusDp": 26
+  },
+  "assets": {
+    "preview": null,
+    "wallpaper": null
+  }
+}

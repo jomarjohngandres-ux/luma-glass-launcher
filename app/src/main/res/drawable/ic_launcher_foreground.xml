@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Original mark: a glass droplet "L" -->
+    <path android:fillColor="#3379A9FF"
+        android:pathData="M54,26 C70,26 82,38 82,54 C82,70 70,82 54,82 C38,82 26,70 26,54 C26,38 38,26 54,26 Z" />
+    <path android:fillColor="#00000000" android:strokeColor="#CCFFFFFF" android:strokeWidth="1.6"
+        android:pathData="M54,27 C69.5,27 81,38.5 81,54 C81,69.5 69.5,81 54,81 C38.5,81 27,69.5 27,54 C27,38.5 38.5,27 54,27 Z" />
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M45,38 L51,38 L51,64 L66,64 L66,70 L45,70 Z" />
+    <path android:fillColor="#88B39BFF"
+        android:pathData="M60,34 C66,35 72,39 75,45 C70,42 65,40 60,40 Z" />
+</vector>

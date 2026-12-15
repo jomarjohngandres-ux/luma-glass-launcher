@@ -18,7 +18,7 @@
     "cornerRadiusDp": 26
   },
   "assets": {
-    "preview": null,
-    "wallpaper": null
+    "preview": "preview.png",
+    "wallpaper": "wallpaper/home.jpg"
   }
 }

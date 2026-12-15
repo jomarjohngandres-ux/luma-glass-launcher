@@ -1,0 +1,70 @@
+name: Build APK
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Unit tests (theme validation + AI command parser)
+        run: gradle --no-daemon --stacktrace testDebugUnitTest
+
+      - name: Build release APK (R8 minified, signed)
+        run: gradle --no-daemon --stacktrace assembleRelease
+
+      - name: Name the APK
+        run: |
+          REF="${GITHUB_REF_NAME//\//-}"
+          cp app/build/outputs/apk/release/app-release.apk "LumaGlass-${REF}.apk"
+          ls -la LumaGlass-*.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LumaGlass-apk
+          path: LumaGlass-*.apk
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: app/build/reports/tests/
+          if-no-files-found: ignore
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Luma Glass ${{ github.ref_name }}
+          files: |
+            LumaGlass-*.apk
+            sample-theme/midnight-blue-glass.zip
+          body: |
+            Luma Glass Launcher ${{ github.ref_name }}
+
+            Download **LumaGlass-${{ github.ref_name }}.apk** below and open it on your phone.
+
+            Built by GitHub Actions. Not yet tested on a real device, so please report anything slow or broken in Issues.

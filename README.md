@@ -1,30 +1,94 @@
 # Luma Glass Launcher
 
-Dark-first Liquid Glass Android launcher (Kotlin + Jetpack Compose). Built from `docs/MASTER_PROMPT.md`.
+A liquid-glass **Home screen app for Android**, built with Kotlin + Jetpack Compose and tuned to run smooth on mid-range phones like the **Infinix with MediaTek Helio G100** (Mali-G57 GPU, 90/120 Hz screen).
 
-See **INSTRUCTIONS.md** for full setup and `docs/design/` for the target design.
+All artwork is original and drawn in code. No Apple assets.
 
-## Get the APK (no Android Studio needed)
-1. Push this repo to GitHub (`main`).
-2. **Actions → Build APK** runs tests and builds. Download `LumaGlass-debug-apk` from the run.
-3. For a public download: `git tag v0.1.0 && git push --tags` → APK appears under **Releases**.
-4. On the phone: install the APK, press Home, choose **Luma Glass → Always**
-   (or in the app: Settings → *Set as default Home app*).
+## Download
 
-## Implemented (v0.1)
-- HOME activity, default-launcher settings shortcut
-- App discovery (off main thread), search, launch with error handling
-- Glass design system, home with clock, dock, drawer, settings
-- DataStore-persisted settings: opacity, corner radius, icon size, labels, perf mode, accent, reset
-- Local assistant with typed allowlist + preview/confirm
-- Theme ZIP **validator** (path traversal, size/entry caps, allowed file types, manifest schema) + unit tests
+Get the latest APK from **[Releases](../../releases/latest)**. Every push to `main` also builds an APK under the *Actions* tab (artifact `LumaGlass-apk`).
 
-## Not yet implemented
-Multi-page grid and drag-and-drop, folders, AppWidgetHost, photo widget, wallpaper picker, theme import/apply UI,
-Lock Screen Studio, flashlight/camera shortcuts, notification dots, cloud AI, icon packs, backup/restore.
-Real-time blur is not used yet; "glass" is gradient + edge highlight. 120 Hz is **not measured** yet.
+> Built and tested by GitHub Actions (unit tests + R8 release build). **Not yet tested on a real device.** Please open an Issue with anything that feels slow or broken.
 
-## Notes
-- Never compiled in the authoring sandbox: the first CI run may need small fixes.
-- Debug-signed APK. For releases add a keystore via GitHub Secrets.
-- No Gradle wrapper is committed; run `gradle wrapper` locally if you want `./gradlew`.
+## Install on Infinix (XOS, Android 14/15)
+
+1. Download `LumaGlass-v0.1.0.apk` on your phone and tap it.
+2. If asked, allow **Install unknown apps** for your browser or Files app (Settings → Apps → Special app access → Install unknown apps).
+3. Open **Luma Glass**. Tap **Set** on the banner (or Settings → *Tap to set as default Home*) and pick **Luma Glass** as your Home app.
+   Manual way: Settings → Apps → Default apps → Home app → Luma Glass.
+4. To go back to XOS Launcher, choose it again in *Default apps → Home app*.
+
+## Features
+
+| Area | What you get |
+|---|---|
+| Home | Calendar + battery widgets, **Photo widget**, glass search bar, pages of apps, glass dock (up to 5) |
+| Gestures | Swipe up = app drawer, swipe down = control panel, long-press empty space = Customize, long-press app = menu |
+| App drawer | Search (Enter opens the top result), tabs All / Games / Social / Tools / Media / Hidden, A–Z rail |
+| App menu | Move earlier/later, add/remove Home, add/remove Dock, hide, App info, Uninstall |
+| Control panel | Wi-Fi, Bluetooth, Airplane, Mobile data, Location tiles, real **flashlight**, media keys, brightness, volume |
+| Settings | iPhone-style grouped list with search; pages for Wallpaper & Style, Home Screen, Widgets, Lock Screen Style, Themes, Performance, Accessibility, About |
+| Customize | Wallpaper (4 built-in + your photo), icon size, 3–6 columns, labels, 7 accent colors, glass on/off, opacity, roundness, Dark/Light/System |
+| Lock Screen Style | Preview studio: clock styles, 3D depth, widgets, sample notification, flashlight + camera buttons, set wallpaper on Android's lock screen |
+| Themes | Import/export data-only ZIP themes, preview before applying, one-tap revert, 4 built-in themes |
+| AI assistant | On-device typed commands, e.g. "Open YouTube", "Change wallpaper to black glass", "Enable dark mode", "Show my apps", "make the glass blue and darker" (asks to confirm). English + some Taglish ("buksan mo ang YouTube") |
+| Performance | Auto / Smooth / Battery Saver |
+
+## Implemented, partial, unsupported (honest list)
+
+**Implemented**
+- HOME launcher with app discovery, live install/uninstall updates, default-Home request (RoleManager on Android 10+)
+- DataStore settings, home and dock layout, hidden apps
+- Glass design system, wallpapers decoded off the main thread at screen size
+- Calendar, battery and photo widgets (first-party)
+- Flashlight via CameraManager torch, media key controls, music volume
+- Brightness slider (after you grant *Modify system settings*)
+- Theme ZIP validation and import/export/revert
+- Local AI command parser with confirmation for multi-step changes
+- Set Luma wallpaper as the Android lock/home wallpaper (WallpaperManager)
+- Smooth mode asks Android for the highest refresh rate while Luma is open
+
+**Partial**
+- Wi-Fi, Bluetooth, mobile data, airplane, location: tiles show status and open Android's own panel. Android 10+ does not let launchers switch these directly.
+- Media card controls playback but does not show the song title (that needs notification access, not requested in v0.1).
+- App reordering uses Move earlier/later in the long-press menu; drag-and-drop is planned.
+
+**Not supported (by design or not yet)**
+- Replacing the system lock screen. Lock Screen Style is a preview only; Android's secure lock screen, PIN and fingerprint stay in charge.
+- Third-party Android widgets (AppWidgetHost) and folders: planned.
+- Icon packs: planned.
+- Cloud AI: the assistant is offline only, no API keys in the APK.
+
+## Built for Helio G100
+
+- **No live blur per frame.** Glass panels sit on a tiny pre-blurred copy of the wallpaper (1/14 size, box blur) that the GPU stretches with bilinear filtering. A real RenderEffect blur is used in only one small spot (lock preview clock depth) on Android 12+.
+- **No idle animations.** Only short spring animations on press; Battery Saver and Reduce motion turn those off too.
+- Lazy grids use stable keys; icons are rendered once to bitmaps off the main thread and cached.
+- Wallpapers decode off-main at screen size (ImageDecoder on Android 9+).
+- R8 minify + resource shrinking on release; ProfileInstaller installs the Compose baseline profiles.
+- Smooth mode picks the panel's highest refresh rate at the current resolution; Auto leaves it to XOS.
+
+## Build it yourself
+
+Open the folder in Android Studio (Koala or newer), let it sync, then **Run**. Or with Gradle 8.9 + JDK 17:
+
+```bash
+gradle testDebugUnitTest assembleRelease
+# APK: app/build/outputs/apk/release/app-release.apk
+```
+
+Unit tests cover theme manifest validation, theme ZIP safety and AI command parsing (`app/src/test`).
+
+The release is signed with `keystore/luma-ci.jks` (password `lumaglass`). It is public on purpose so every CI build installs over the last one. It protects nothing; use your own key for a store release.
+
+## Theme format
+
+See [docs/THEME_FORMAT.md](docs/THEME_FORMAT.md). A sample theme is in `sample-theme/` and attached to each Release.
+
+## Privacy
+
+No internet permission, no accounts, no analytics. Settings, wallpaper and the photo widget picture stay in the app's private storage. The assistant's chat lives in memory and is cleared when Luma restarts.
+
+## License
+
+MIT for the code. Built-in wallpapers and sample theme art are original and CC0.

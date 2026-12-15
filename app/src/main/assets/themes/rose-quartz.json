@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "rose-quartz",
+  "name": "Rose Quartz",
+  "author": "Luma Glass",
+  "license": "CC0-1.0",
+  "description": "Pink accent, rounder corners.",
+  "palette": { "background": "#0B0609", "surface": "#22161D", "accent": "#F0A4D4", "text": "#FBF5F8", "secondaryText": "#C2A9B6" },
+  "glass": { "opacity": 0.6, "blurRadiusDp": 20, "cornerRadiusDp": 32 }
+}

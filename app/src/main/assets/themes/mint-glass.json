@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "mint-glass",
+  "name": "Cyan Mint",
+  "author": "Luma Glass",
+  "license": "CC0-1.0",
+  "description": "Cyan accent with denser glass for bright wallpapers.",
+  "palette": { "background": "#04090A", "surface": "#132022", "accent": "#79E4E8", "text": "#F2FBFB", "secondaryText": "#9FBDBF" },
+  "glass": { "opacity": 0.78, "blurRadiusDp": 24, "cornerRadiusDp": 22 }
+}

@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "aurora-violet",
+  "name": "Aurora Violet",
+  "author": "Luma Glass",
+  "license": "CC0-1.0",
+  "description": "Soft violet accent with clearer glass.",
+  "palette": { "background": "#07060D", "surface": "#1A1626", "accent": "#B39BFF", "text": "#F5F7FC", "secondaryText": "#ADA7C2" },
+  "glass": { "opacity": 0.55, "blurRadiusDp": 22, "cornerRadiusDp": 28 }
+}
